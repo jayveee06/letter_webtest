@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>notepad · lorem ipsum</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: 'Courier New', Courier, monospace;
+    }
+
+    body {
+      background: #000000;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 1.5rem 1rem;
+      overflow: hidden;
+    }
+
+    /* wider container, same height feel */
+    .notepad {
+      max-width: 720px;
+      width: 100%;
+      background: transparent;
+      color: #ffffff;
+      padding: 0;
+      text-align: center;
+    }
+
+    /* small video box at the top of the letter – 60% smaller (40% width) */
+    .video-box {
+      width: 100%;
+      margin: 0 auto 1.2rem;
+      border-radius: 6px;
+      overflow: hidden;
+      background: #000000;
+
+      /* feathered edges — increased by 20% (top/bottom 14.4%, left/right 7.2%) */
+      -webkit-mask-image:
+        linear-gradient(to bottom,
+          transparent 0%,
+          black 14.4%,
+          black 85.6%,
+          transparent 100%),
+        linear-gradient(to right,
+          transparent 0%,
+          black 7.2%,
+          black 92.8%,
+          transparent 100%);
+      -webkit-mask-composite: source-in;
+
+      mask-image:
+        linear-gradient(to bottom,
+          transparent 0%,
+          black 14.4%,
+          black 85.6%,
+          transparent 100%),
+        linear-gradient(to right,
+          transparent 0%,
+          black 7.2%,
+          black 92.8%,
+          transparent 100%);
+      mask-composite: intersect;
+    }
+
+    .video-box video {
+      display: block;
+      width: 100%;
+      height: auto;
+      pointer-events: none;
+    }
+
+    /* viewport shows only 3 lines at a time – wider, same height */
+    .letter-viewport {
+      position: relative;
+      height: calc(1.9 * 1.05rem * 3 + 2.4rem);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+
+      /* feathered edges on all four sides */
+      -webkit-mask-image:
+        linear-gradient(to bottom,
+          transparent 0%,
+          black 14%,
+          black 86%,
+          transparent 100%),
+        linear-gradient(to right,
+          transparent 0%,
+          black 8%,
+          black 92%,
+          transparent 100%);
+      -webkit-mask-composite: source-in;
+
+      mask-image:
+        linear-gradient(to bottom,
+          transparent 0%,
+          black 14%,
+          black 86%,
+          transparent 100%),
+        linear-gradient(to right,
+          transparent 0%,
+          black 8%,
+          black 92%,
+          transparent 100%);
+      mask-composite: intersect;
+    }
+
+    /* padding inside the viewport so first line isn't clipped by the mask */
+    .letter-viewport-inner {
+      padding-top: 1.2rem;
+      padding-bottom: 1.2rem;
+      height: 100%;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* wrapper that holds all lines, moves with scroll */
+    .letter-track {
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.5s cubic-bezier(0.25, 0.9, 0.3, 1);
+      will-change: transform;
+    }
+
+    /* each line – wraps cleanly inside the wider box */
+    .line {
+      line-height: 1.9;
+      font-size: 1.05rem;
+      color: #ffffff;
+      letter-spacing: 0.3px;
+      white-space: normal;
+      word-break: break-word;
+      padding: 0.2rem 0;
+      transition: opacity 0.5s ease, filter 0.5s ease, color 0.5s ease;
+      opacity: 1;
+      min-height: 1.9em;
+    }
+
+    /* blank spacer lines */
+    .line.spacer {
+      min-height: 1.9em;
+    }
+
+    /* lines fading to black (previous ones) */
+    .line.faded {
+      opacity: 0;
+      filter: brightness(0);
+      color: #000000;
+    }
+
+    /* small hint */
+    .hint {
+      margin-top: 1.5rem;
+      font-size: 0.65rem;
+      color: #555555;
+      text-align: center;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+    }
+
+    /* hidden audio element */
+    audio {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="notepad">
+    <!-- small video box – plays forward/backward with scroll -->
+    <div class="video-box">
+      <video id="scrollVideo" muted playsinline preload="auto">
+        <!-- ============================================================
+             VIDEO SOURCE — EDIT THIS LINE
+             ============================================================ -->
+        <source src="butterlfy.mp4" type="video/mp4">
+        <!-- ============================================================ -->
+      </video>
+    </div>
+
+    <!-- viewport shows 3 lines, feathered edges on all sides -->
+    <div class="letter-viewport" id="letterViewport">
+      <div class="letter-viewport-inner">
+        <div class="letter-track" id="letterTrack">
+          <!-- stanza 1 -->
+          <div class="line">Lorem ipsum dolor sit amet,</div>
+          <div class="line">consectetur adipiscing elit.</div>
+          <div class="line">Sed do eiusmod tempor incididunt ut labore.</div>
+
+          <!-- spacer -->
+          <div class="line spacer">&nbsp;</div>
+
+          <!-- stanza 2 -->
+          <div class="line">Ut enim ad minim veniam,</div>
+          <div class="line">quis nostrud exercitation ullamco laboris</div>
+          <div class="line">nisi ut aliquip ex ea commodo consequat.</div>
+          <div class="line">Duis aute irure dolor in reprehenderit</div>
+          <div class="line">in voluptate velit esse cillum dolore</div>
+          <div class="line">eu fugiat nulla pariatur.</div>
+
+          <!-- spacer -->
+          <div class="line spacer">&nbsp;</div>
+
+          <!-- stanza 3 -->
+          <div class="line">Excepteur sint occaecat cupidatat non proident,</div>
+          <div class="line">sunt in culpa qui officia deserunt mollit anim.</div>
+          <div class="line">Sed ut perspiciatis unde omnis iste natus error</div>
+          <div class="line">sit voluptatem accusantium doloremque laudantium.</div>
+          <div class="line">Totam rem aperiam, eaque ipsa quae ab illo</div>
+          <div class="line">inventore veritatis et quasi architecto beatae vitae.</div>
+
+          <!-- spacer -->
+          <div class="line spacer">&nbsp;</div>
+
+          <!-- stanza 4 -->
+          <div class="line">Nemo enim ipsam voluptatem quia voluptas sit</div>
+          <div class="line">aspernatur aut odit aut fugit, sed quia consequuntur</div>
+          <div class="line">magni dolores eos qui ratione voluptatem sequi nesciunt.</div>
+
+          <!-- spacer -->
+          <div class="line spacer">&nbsp;</div>
+
+          <!-- stanza 5 -->
+          <div class="line">Neque porro quisquam est, qui dolorem ipsum</div>
+          <div class="line">quia dolor sit amet, consectetur, adipisci velit,</div>
+          <div class="line">sed quia non numquam eius modi tempora incidunt</div>
+          <div class="line">ut labore et dolore magnam aliquam quaerat voluptatem.</div>
+
+          <!-- spacer -->
+          <div class="line spacer">&nbsp;</div>
+
+          <!-- stanza 6 -->
+          <div class="line">Ut enim ad minima veniam, quis nostrum</div>
+          <div class="line">exercitationem ullam corporis suscipit laboriosam,</div>
+          <div class="line">nisi ut aliquid ex ea commodi consequatur.</div>
+
+          <!-- spacer -->
+          <div class="line spacer">&nbsp;</div>
+
+          <!-- final stanza -->
+          <div class="line">Quis autem vel eum iure reprehenderit</div>
+          <div class="line">qui in ea voluptate velit esse quam nihil molestiae.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hint">↕</div>
+  </div>
+
+  <!-- ============================================================
+       AUDIO SOURCE — EDIT THIS ONE LINE
+       ============================================================ -->
+  <audio id="bgAudio" loop preload="auto">
+    <source src="OMORI OST - 004 Spaces In-between.mp3" type="audio/mpeg">
+    Your browser does not support the audio element.
+  </audio>
+  <!-- ============================================================ -->
+
+  <script>
+    (function() {
+      const audio = document.getElementById('bgAudio');
+      const viewport = document.getElementById('letterViewport');
+      const track = document.getElementById('letterTrack');
+      const lines = Array.from(track.querySelectorAll('.line'));
+      const video = document.getElementById('scrollVideo');
+
+      // ----- audio: triggered by scrolling -----
+      audio.volume = 0.45;
+
+      let audioStarted = false;
+
+      function startAudioOnScroll() {
+        if (audioStarted) return;
+        audioStarted = true;
+        audio.play().catch(e => console.log('audio play blocked', e));
+      }
+
+      window.addEventListener('wheel', startAudioOnScroll, { passive: true });
+      window.addEventListener('touchmove', startAudioOnScroll, { passive: true });
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp' ||
+            e.key === 'PageDown' || e.key === 'PageUp') {
+          startAudioOnScroll();
+        }
+      });
+
+      audio.addEventListener('ended', () => {
+        audio.currentTime = 0;
+        audio.play().catch(e => {});
+      });
+
+      // ----- video: play forward on scroll down, reverse on scroll up -----
+      let videoDuration = 0;
+      let videoReady = false;
+
+      video.addEventListener('loadedmetadata', () => {
+        videoDuration = video.duration;
+        videoReady = true;
+        video.pause();
+        video.currentTime = 0;
+      });
+
+      setTimeout(() => {
+        if (!videoReady && video.duration) {
+          videoDuration = video.duration;
+          videoReady = true;
+        }
+      }, 1000);
+
+      // ----- line stepping logic -----
+      function getLineHeight() {
+        const testLine = lines[0];
+        if (!testLine) return 0;
+        const style = window.getComputedStyle(testLine);
+        const fontSize = parseFloat(style.fontSize);
+        const lineHeightRatio = parseFloat(style.lineHeight) / fontSize;
+        const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+        return (fontSize * lineHeightRatio) + padding;
+      }
+
+      let LINE_HEIGHT = getLineHeight();
+      let currentIndex = 0;
+      const totalLines = lines.length;
+      const maxIndex = Math.max(0, totalLines - 3);
+
+      let targetVideoTime = 0;
+
+      function syncVideoTarget() {
+        if (!videoReady || videoDuration <= 0) return;
+        const ratio = maxIndex > 0 ? currentIndex / maxIndex : 0;
+        targetVideoTime = ratio * videoDuration;
+      }
+
+      function videoLoop() {
+        if (videoReady && videoDuration > 0) {
+          const diff = targetVideoTime - video.currentTime;
+          if (Math.abs(diff) > 0.005) {
+            const step = Math.min(Math.abs(diff), 0.05) * Math.sign(diff);
+            video.currentTime = Math.max(0, Math.min(videoDuration, video.currentTime + step));
+          } else {
+            video.currentTime = targetVideoTime;
+          }
+        }
+        requestAnimationFrame(videoLoop);
+      }
+      requestAnimationFrame(videoLoop);
+
+      function updateView() {
+        track.style.transform = `translateY(-${currentIndex * LINE_HEIGHT}px)`;
+
+        lines.forEach((line, i) => {
+          const isPrevious = i < currentIndex;
+          if (isPrevious) {
+            line.classList.add('faded');
+          } else {
+            line.classList.remove('faded');
+          }
+        });
+
+        syncVideoTarget();
+      }
+
+      function stepForward() {
+        if (currentIndex < maxIndex) {
+          currentIndex++;
+          updateView();
+        }
+      }
+
+      function stepBackward() {
+        if (currentIndex > 0) {
+          currentIndex--;
+          updateView();
+        }
+      }
+
+      // ----- scroll / wheel / touch handling -----
+      let scrollAccumulator = 0;
+      const SCROLL_THRESHOLD = 40;
+
+      function handleScrollDelta(delta) {
+        scrollAccumulator += delta;
+        if (scrollAccumulator > SCROLL_THRESHOLD) {
+          scrollAccumulator = 0;
+          stepForward();
+        } else if (scrollAccumulator < -SCROLL_THRESHOLD) {
+          scrollAccumulator = 0;
+          stepBackward();
+        }
+      }
+
+      document.body.style.overflow = 'hidden';
+
+      window.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        handleScrollDelta(e.deltaY);
+      }, { passive: false });
+
+      let touchStartY = 0;
+      window.addEventListener('touchstart', (e) => {
+        touchStartY = e.touches[0].clientY;
+        scrollAccumulator = 0;
+      }, { passive: true });
+
+      window.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        if (!touchStartY) return;
+        const currentY = e.touches[0].clientY;
+        const delta = touchStartY - currentY;
+        scrollAccumulator += delta;
+        touchStartY = currentY;
+
+        if (scrollAccumulator > SCROLL_THRESHOLD) {
+          scrollAccumulator = 0;
+          stepForward();
+        } else if (scrollAccumulator < -SCROLL_THRESHOLD) {
+          scrollAccumulator = 0;
+          stepBackward();
+        }
+      }, { passive: false });
+
+      window.addEventListener('touchend', () => {
+        touchStartY = 0;
+        scrollAccumulator = 0;
+      }, { passive: true });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+          e.preventDefault();
+          stepForward();
+        } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+          e.preventDefault();
+          stepBackward();
+        }
+      });
+
+      function recalcLayout() {
+        const newLineHeight = getLineHeight();
+        if (Math.abs(newLineHeight - LINE_HEIGHT) > 0.5) {
+          LINE_HEIGHT = newLineHeight;
+          track.style.transform = `translateY(-${currentIndex * LINE_HEIGHT}px)`;
+        }
+        syncVideoTarget();
+      }
+
+      window.addEventListener('resize', recalcLayout);
+
+      setTimeout(() => {
+        recalcLayout();
+        updateView();
+        syncVideoTarget();
+      }, 50);
+
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          recalcLayout();
+          updateView();
+        });
+      }
+
+      video.muted = true;
+      video.pause();
+    })();
+  </script>
+</body>
+</html>
