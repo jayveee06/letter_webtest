@@ -36,7 +36,6 @@
       text-align: center;
     }
 
-    /* video box — NO mask, NO opacity tricks. Just a plain black box. */
     .video-box {
       width: 40%;
       margin: 0 auto 1.2rem;
@@ -56,7 +55,6 @@
       object-fit: cover;
     }
 
-    /* soft edge via a tiny box-shadow ring on the container instead of a mask */
     .video-box::after {
       content: '';
       position: absolute;
@@ -67,6 +65,22 @@
         inset 0 0 12px 6px #000000,
         inset 0 0 4px 2px #000000;
     }
+
+    /* debug overlay — only shown if video errors out */
+    .video-error {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      color: #ff5555;
+      font-size: 0.6rem;
+      text-align: center;
+      padding: 0.5rem;
+      background: #000;
+      z-index: 5;
+    }
+    .video-box.error .video-error { display: flex; }
 
     .letter-viewport {
       position: relative;
@@ -85,7 +99,6 @@
       position: relative;
     }
 
-    /* soft fade at the top/bottom of the letter only — simple, widely supported */
     .letter-viewport::before,
     .letter-viewport::after {
       content: '';
@@ -126,11 +139,7 @@
     }
 
     .line.spacer { min-height: 1.9em; }
-
-    .line.faded {
-      opacity: 0;
-      color: #000000;
-    }
+    .line.faded { opacity: 0; color: #000000; }
 
     .hint {
       margin-top: 1.5rem;
@@ -153,7 +162,6 @@
 <body>
   <div class="notepad">
 
-    <!-- plain video box, no mask, autoplay muted -->
     <div class="video-box" id="videoBox">
       <video
         id="scrollVideo"
@@ -165,11 +173,11 @@
         x5-playsinline
         preload="auto"
         disablepictureinpicture
-        poster=""
       >
         <!-- EDIT THIS LINE — must be H.264/AAC MP4 -->
         <source src="butterlfy.mp4" type="video/mp4">
       </video>
+      <div class="video-error">video failed to load<br>(codec/path issue)</div>
     </div>
 
     <div class="letter-viewport" id="letterViewport">
@@ -225,68 +233,48 @@
       const track = document.getElementById('letterTrack');
       const lines = Array.from(track.querySelectorAll('.line'));
       const video = document.getElementById('scrollVideo');
+      const videoBox = document.getElementById('videoBox');
 
       const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 
-      // --- VIDEO: start it for real, then scrub currentTime with scroll ---
-      // We never call pause() on mobile. The video plays naturally; the scrub
-      // loop sets currentTime which "wins" over playback.
-      let videoDuration = 0;
+      // --- detect whether the video actually decodes on this device ---
       let videoReady = false;
+      let videoDuration = 0;
 
-      function initVideo() {
-        if (!video) return;
-        video.muted = true;              // required for autoplay
-        video.setAttribute('muted', '');
-
-        // Try to start. On iOS this must happen inside a gesture.
-        const p = video.play();
-        if (p && p.catch) {
-          p.catch(() => {
-            // blocked — wait for first touch/click
-            const kick = () => {
-              video.muted = true;
-              video.play().catch(() => {});
-              document.removeEventListener('touchstart', kick);
-              document.removeEventListener('click', kick);
-              document.removeEventListener('pointerdown', kick);
-            };
-            document.addEventListener('touchstart', kick, { passive: true, once: true });
-            document.addEventListener('click', kick, { passive: true, once: true });
-            document.addEventListener('pointerdown', kick, { passive: true, once: true });
-          });
-        }
-
-        const onReady = () => {
+      function onVideoReady() {
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
           videoReady = true;
           if (isFinite(video.duration)) videoDuration = video.duration;
-        };
-        video.addEventListener('loadedmetadata', onReady);
-        video.addEventListener('loadeddata', onReady);
-        video.addEventListener('canplay', onReady);
-        video.addEventListener('playing', onReady);
-
-        video.addEventListener('error', () => {
-          console.warn('VIDEO ERROR', video.error);
-        });
-
-        // nudge the decoder
-        try { video.load(); } catch (e) {}
+        }
       }
 
-      initVideo();
-      // retry a few times as page settles
-      setTimeout(() => { video.muted = true; video.play().catch(() => {}); }, 300);
-      setTimeout(() => { video.muted = true; video.play().catch(() => {}); }, 1200);
+      video.addEventListener('loadedmetadata', onVideoReady);
+      video.addEventListener('loadeddata', onVideoReady);
+      video.addEventListener('canplay', onVideoReady);
+      video.addEventListener('playing', onVideoReady);
+
+      video.addEventListener('error', () => {
+        console.warn('VIDEO ERROR:', video.error);
+        videoBox.classList.add('error');
+      });
+
+      // Try to start the video. Mobile needs muted + a gesture for some devices.
+      function kickVideo() {
+        video.muted = true;
+        const p = video.play();
+        if (p && p.catch) p.catch(() => {});
+        onVideoReady();
+      }
+
+      kickVideo();
+      setTimeout(kickVideo, 300);
+      setTimeout(kickVideo, 1200);
 
       if (isTouch) {
-        window.addEventListener('touchstart', () => {
-          video.muted = true;
-          video.play().catch(() => {});
-        }, { passive: true, once: true });
+        window.addEventListener('touchstart', kickVideo, { passive: true, once: true });
       }
 
-      // --- AUDIO: starts on scroll ---
+      // --- audio on scroll ---
       audio.volume = 0.45;
       let audioStarted = false;
       function startAudio() {
@@ -303,7 +291,7 @@
       });
       audio.addEventListener('ended', () => { audio.currentTime = 0; audio.play().catch(()=>{}); });
 
-      // --- LINE STEPPING ---
+      // --- line stepping ---
       function getLineHeight() {
         const t = lines[0];
         if (!t) return 0;
@@ -326,9 +314,6 @@
         targetVideoTime = ratio * videoDuration;
       }
 
-      // Scrub loop — drives video.currentTime toward target every frame.
-      // Because the video is also playing, setting currentTime each frame
-      // effectively overrides playback and makes it follow the scroll.
       function videoLoop() {
         if (videoReady && videoDuration > 0) {
           const diff = targetVideoTime - video.currentTime;
@@ -353,7 +338,7 @@
       function stepForward() { if (currentIndex < maxIndex) { currentIndex++; updateView(); } }
       function stepBackward() { if (currentIndex > 0) { currentIndex--; updateView(); } }
 
-      // --- SCROLL INPUT ---
+      // --- scroll input ---
       let acc = 0;
       const THRESH = isTouch ? 20 : 40;
       function handleDelta(d) {
@@ -368,9 +353,7 @@
       window.addEventListener('touchstart', (e) => {
         lastY = e.touches[0].clientY;
         acc = 0;
-        // make sure the video is running so scrubbing works
-        video.muted = true;
-        video.play().catch(() => {});
+        kickVideo();
       }, { passive: true });
 
       window.addEventListener('touchmove', (e) => {
