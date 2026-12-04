@@ -2,24 +2,29 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>notepad · lorem ipsum</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>notepad · letter</title>
   <style>
     * {
       margin: 0;
       padding: 0;
       box-sizing: border-box;
       font-family: 'Courier New', Courier, monospace;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      background: #000000;
+      height: 100%;
+      overflow: hidden;
     }
 
     body {
-      background: #000000;
-      min-height: 100vh;
       display: flex;
       justify-content: center;
       align-items: center;
       padding: 1.5rem 1rem;
-      overflow: hidden;
+      touch-action: none;      /* let JS fully control touch scroll */
     }
 
     /* wider container, same height feel */
@@ -34,7 +39,7 @@
 
     /* small video box at the top of the letter – 60% smaller (40% width) */
     .video-box {
-      width: 100%;
+      width: 40%;
       margin: 0 auto 1.2rem;
       border-radius: 6px;
       overflow: hidden;
@@ -169,13 +174,26 @@
     audio {
       display: none;
     }
+
+    /* mobile tweaks */
+    @media (max-width: 480px) {
+      body {
+        padding: 1rem 0.75rem;
+      }
+      .line {
+        font-size: 0.95rem;
+      }
+      .notepad {
+        max-width: 100%;
+      }
+    }
   </style>
 </head>
 <body>
   <div class="notepad">
     <!-- small video box – plays forward/backward with scroll -->
     <div class="video-box">
-      <video id="scrollVideo" muted playsinline preload="auto">
+      <video id="scrollVideo" muted playsinline webkit-playsinline preload="auto">
         <!-- ============================================================
              VIDEO SOURCE — EDIT THIS LINE
              ============================================================ -->
@@ -256,7 +274,7 @@
   <!-- ============================================================
        AUDIO SOURCE — EDIT THIS ONE LINE
        ============================================================ -->
-  <audio id="bgAudio" loop preload="auto">
+  <audio id="bgAudio" loop preload="auto" playsinline webkit-playsinline>
     <source src="OMORI OST - 004 Spaces In-between.mp3" type="audio/mpeg">
     Your browser does not support the audio element.
   </audio>
@@ -270,6 +288,8 @@
       const lines = Array.from(track.querySelectorAll('.line'));
       const video = document.getElementById('scrollVideo');
 
+      const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+
       // ----- audio: triggered by scrolling -----
       audio.volume = 0.45;
 
@@ -278,11 +298,15 @@
       function startAudioOnScroll() {
         if (audioStarted) return;
         audioStarted = true;
-        audio.play().catch(e => console.log('audio play blocked', e));
+        // iOS requires play() inside a user gesture; touchmove counts
+        const p = audio.play();
+        if (p && p.catch) p.catch(e => console.log('audio play blocked', e));
       }
 
       window.addEventListener('wheel', startAudioOnScroll, { passive: true });
       window.addEventListener('touchmove', startAudioOnScroll, { passive: true });
+      window.addEventListener('touchend', startAudioOnScroll, { passive: true });
+      window.addEventListener('pointerdown', startAudioOnScroll, { passive: true });
       window.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp' ||
             e.key === 'PageDown' || e.key === 'PageUp') {
@@ -299,19 +323,40 @@
       let videoDuration = 0;
       let videoReady = false;
 
-      video.addEventListener('loadedmetadata', () => {
-        videoDuration = video.duration;
-        videoReady = true;
-        video.pause();
-        video.currentTime = 0;
-      });
-
-      setTimeout(() => {
-        if (!videoReady && video.duration) {
+      function markVideoReady() {
+        if (video.duration && isFinite(video.duration)) {
           videoDuration = video.duration;
           videoReady = true;
         }
-      }, 1000);
+      }
+
+      video.addEventListener('loadedmetadata', () => {
+        markVideoReady();
+        video.pause();
+        try { video.currentTime = 0; } catch (e) {}
+      });
+
+      video.addEventListener('loadeddata', markVideoReady);
+      video.addEventListener('canplay', markVideoReady);
+
+      // iOS sometimes needs an explicit load + a touch to decode
+      video.load();
+
+      setTimeout(markVideoReady, 500);
+      setTimeout(markVideoReady, 1500);
+
+      // On iOS, video scrubbing needs a user gesture the first time
+      function primeVideo() {
+        if (!videoReady) markVideoReady();
+        // a silent nudge helps iOS allow currentTime writes later
+        try {
+          if (video.currentTime === 0) video.currentTime = 0.001;
+          video.pause();
+        } catch (e) {}
+      }
+      if (isTouch) {
+        window.addEventListener('touchstart', primeVideo, { passive: true, once: true });
+      }
 
       // ----- line stepping logic -----
       function getLineHeight() {
@@ -342,9 +387,11 @@
           const diff = targetVideoTime - video.currentTime;
           if (Math.abs(diff) > 0.005) {
             const step = Math.min(Math.abs(diff), 0.05) * Math.sign(diff);
-            video.currentTime = Math.max(0, Math.min(videoDuration, video.currentTime + step));
+            try {
+              video.currentTime = Math.max(0, Math.min(videoDuration, video.currentTime + step));
+            } catch (e) {}
           } else {
-            video.currentTime = targetVideoTime;
+            try { video.currentTime = targetVideoTime; } catch (e) {}
           }
         }
         requestAnimationFrame(videoLoop);
@@ -382,7 +429,7 @@
 
       // ----- scroll / wheel / touch handling -----
       let scrollAccumulator = 0;
-      const SCROLL_THRESHOLD = 40;
+      const SCROLL_THRESHOLD = isTouch ? 25 : 40;
 
       function handleScrollDelta(delta) {
         scrollAccumulator += delta;
@@ -395,41 +442,37 @@
         }
       }
 
-      document.body.style.overflow = 'hidden';
-
+      // wheel (desktop)
       window.addEventListener('wheel', (e) => {
         e.preventDefault();
         handleScrollDelta(e.deltaY);
       }, { passive: false });
 
+      // touch (mobile) — use touchmove on window with passive:false
       let touchStartY = 0;
+      let touchLastY = 0;
+
       window.addEventListener('touchstart', (e) => {
         touchStartY = e.touches[0].clientY;
+        touchLastY = touchStartY;
         scrollAccumulator = 0;
       }, { passive: true });
 
       window.addEventListener('touchmove', (e) => {
         e.preventDefault();
-        if (!touchStartY) return;
         const currentY = e.touches[0].clientY;
-        const delta = touchStartY - currentY;
-        scrollAccumulator += delta;
-        touchStartY = currentY;
-
-        if (scrollAccumulator > SCROLL_THRESHOLD) {
-          scrollAccumulator = 0;
-          stepForward();
-        } else if (scrollAccumulator < -SCROLL_THRESHOLD) {
-          scrollAccumulator = 0;
-          stepBackward();
-        }
+        const delta = touchLastY - currentY; // positive = finger moved up = scroll down
+        touchLastY = currentY;
+        handleScrollDelta(delta);
       }, { passive: false });
 
       window.addEventListener('touchend', () => {
         touchStartY = 0;
+        touchLastY = 0;
         scrollAccumulator = 0;
       }, { passive: true });
 
+      // keyboard
       window.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowDown' || e.key === 'PageDown') {
           e.preventDefault();
@@ -440,6 +483,7 @@
         }
       });
 
+      // ----- layout -----
       function recalcLayout() {
         const newLineHeight = getLineHeight();
         if (Math.abs(newLineHeight - LINE_HEIGHT) > 0.5) {
@@ -450,6 +494,9 @@
       }
 
       window.addEventListener('resize', recalcLayout);
+      window.addEventListener('orientationchange', () => {
+        setTimeout(recalcLayout, 300);
+      });
 
       setTimeout(() => {
         recalcLayout();
