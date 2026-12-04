@@ -36,7 +36,6 @@
       text-align: center;
     }
 
-    /* video box — no border, no shadow, no mask outline */
     .video-box {
       width: 40%;
       margin: 0 auto 1.2rem;
@@ -54,7 +53,6 @@
       object-fit: cover;
     }
 
-    /* soft fade inside the box, blending video edges into black */
     .video-box::after {
       content: '';
       position: absolute;
@@ -119,8 +117,8 @@
     .letter-track {
       display: flex;
       flex-direction: column;
-      transition: transform 0.45s cubic-bezier(0.22, 0.9, 0.35, 1);
       will-change: transform;
+      /* no CSS transition — we drive it with rAF for smoothness */
     }
 
     .line {
@@ -131,7 +129,7 @@
       white-space: normal;
       word-break: break-word;
       padding: 0.2rem 0;
-      transition: opacity 0.5s ease, color 0.5s ease;
+      transition: opacity 0.4s ease, color 0.4s ease;
       opacity: 1;
       min-height: 1.9em;
     }
@@ -235,22 +233,23 @@
 
       const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 
-      // --- video ready detection ---
+      // ---------- video ----------
       let videoReady = false;
       let videoDuration = 0;
 
-      function onVideoReady() {
+      function checkVideo() {
         if (video.videoWidth > 0 && video.videoHeight > 0) {
           videoReady = true;
-          if (isFinite(video.duration)) videoDuration = video.duration;
+          if (isFinite(video.duration) && video.duration > 0) {
+            videoDuration = video.duration;
+          }
         }
       }
 
-      video.addEventListener('loadedmetadata', onVideoReady);
-      video.addEventListener('loadeddata', onVideoReady);
-      video.addEventListener('canplay', onVideoReady);
-      video.addEventListener('playing', onVideoReady);
-
+      video.addEventListener('loadedmetadata', checkVideo);
+      video.addEventListener('loadeddata', checkVideo);
+      video.addEventListener('canplay', checkVideo);
+      video.addEventListener('playing', checkVideo);
       video.addEventListener('error', () => {
         console.warn('VIDEO ERROR:', video.error);
         videoBox.classList.add('error');
@@ -260,18 +259,34 @@
         video.muted = true;
         const p = video.play();
         if (p && p.catch) p.catch(() => {});
-        onVideoReady();
+        checkVideo();
       }
 
       kickVideo();
-      setTimeout(kickVideo, 300);
-      setTimeout(kickVideo, 1200);
-
+      setTimeout(kickVideo, 400);
+      setTimeout(kickVideo, 1500);
       if (isTouch) {
         window.addEventListener('touchstart', kickVideo, { passive: true, once: true });
       }
 
-      // --- audio on scroll ---
+      // video scrub loop — runs forever, independent of letter state
+      let targetVideoTime = 0;
+
+      function videoLoop() {
+        if (videoReady && videoDuration > 0) {
+          const diff = targetVideoTime - video.currentTime;
+          if (Math.abs(diff) > 0.01) {
+            const step = Math.min(Math.abs(diff), 0.08) * Math.sign(diff);
+            try {
+              video.currentTime = Math.max(0, Math.min(videoDuration, video.currentTime + step));
+            } catch (e) {}
+          }
+        }
+        requestAnimationFrame(videoLoop);
+      }
+      requestAnimationFrame(videoLoop);
+
+      // ---------- audio ----------
       audio.volume = 0.45;
       let audioStarted = false;
       function startAudio() {
@@ -288,7 +303,7 @@
       });
       audio.addEventListener('ended', () => { audio.currentTime = 0; audio.play().catch(()=>{}); });
 
-      // --- line geometry ---
+      // ---------- letter geometry ----------
       function getLineHeight() {
         const t = lines[0];
         if (!t) return 0;
@@ -299,156 +314,116 @@
         return fs * lh + pad;
       }
 
-      let LINE_HEIGHT = getLineHeight();
-      let maxIndex = 0;            // last valid top index (total - 3)
-      let currentFloat = 0;        // continuous scroll position, clamped
-      let targetFloat = 0;         // where we want to be
-      let rafId = null;
+      let LINE_HEIGHT = 0;
+      let maxIndex = 0;
 
-      function recalc() {
+      // position is a FLOAT for smoothness; we clamp it every time it changes
+      let position = 0;        // current rendered position
+      let target = 0;          // desired position
+
+      function recomputeGeometry() {
         LINE_HEIGHT = getLineHeight();
-        const totalLines = lines.length;
-        // the topmost line we can show so that exactly 3 lines fill the viewport
-        maxIndex = Math.max(0, totalLines - 3);
-        // clamp current position into the valid range
-        currentFloat = Math.min(Math.max(currentFloat, 0), maxIndex);
-        targetFloat = Math.min(Math.max(targetFloat, 0), maxIndex);
-        applyTransform();
-        syncVideoTarget();
+        maxIndex = Math.max(0, lines.length - 3);
+        target = clamp(target);
+        position = clamp(position);
+        render();
       }
 
-      function applyTransform() {
-        track.style.transform = `translateY(-${currentFloat * LINE_HEIGHT}px)`;
-
-        // fade every line that is above the current top
-        const topLine = Math.floor(currentFloat + 0.0001);
-        lines.forEach((line, i) => {
-          if (i < topLine) line.classList.add('faded');
-          else line.classList.remove('faded');
-        });
+      function clamp(v) {
+        return Math.min(Math.max(v, 0), maxIndex);
       }
 
-      // --- smooth stepped scroll ---
-      // We move currentFloat toward targetFloat each frame, then snap the text
-      // to whole lines only when close. This is what makes it feel smooth on
-      // mobile instead of a hard jump every time the threshold is crossed.
-      function stepLoop() {
-        const diff = targetFloat - currentFloat;
-        if (Math.abs(diff) > 0.001) {
-          currentFloat += diff * 0.25; // easing
-          if (Math.abs(targetFloat - currentFloat) < 0.01) {
-            currentFloat = targetFloat;
-          }
-        } else {
-          currentFloat = targetFloat;
+      function render() {
+        track.style.transform = `translateY(-${position * LINE_HEIGHT}px)`;
+
+        const topLine = Math.floor(position + 0.0001);
+        for (let i = 0; i < lines.length; i++) {
+          if (i < topLine) lines[i].classList.add('faded');
+          else lines[i].classList.remove('faded');
         }
-        applyTransform();
-        rafId = requestAnimationFrame(stepLoop);
-      }
 
-      function setTarget(newTarget) {
-        // HARD CLAMP — this is the fix for "text disappears and scroll goes on forever"
-        const clamped = Math.min(Math.max(newTarget, 0), maxIndex);
-        if (clamped !== targetFloat) {
-          targetFloat = clamped;
-        }
-      }
-
-      function stepForward() { setTarget(Math.round(targetFloat) + 1); }
-      function stepBackward() { setTarget(Math.round(targetFloat) - 1); }
-
-      // --- video sync ---
-      let targetVideoTime = 0;
-      function syncVideoTarget() {
-        if (!videoReady || videoDuration <= 0) return;
-        const ratio = maxIndex > 0 ? currentFloat / maxIndex : 0;
-        targetVideoTime = ratio * videoDuration;
-      }
-
-      function videoLoop() {
         if (videoReady && videoDuration > 0) {
-          const diff = targetVideoTime - video.currentTime;
-          if (Math.abs(diff) > 0.01) {
-            const step = Math.min(Math.abs(diff), 0.08) * Math.sign(diff);
-            try { video.currentTime = Math.max(0, Math.min(videoDuration, video.currentTime + step)); } catch (e) {}
-          }
+          const ratio = maxIndex > 0 ? position / maxIndex : 0;
+          targetVideoTime = ratio * videoDuration;
         }
-        requestAnimationFrame(videoLoop);
       }
-      requestAnimationFrame(videoLoop);
 
-      // --- scroll input: velocity-based, clamped ---
+      // smoothing loop — position eases toward target
+      function smoothLoop() {
+        const diff = target - position;
+        if (Math.abs(diff) > 0.0005) {
+          position += diff * 0.22;
+          if (Math.abs(target - position) < 0.01) position = target;
+        } else {
+          position = target;
+        }
+        render();
+        requestAnimationFrame(smoothLoop);
+      }
+      requestAnimationFrame(smoothLoop);
+
+      // ---------- input ----------
+      function nudge(delta) {
+        target = clamp(target + delta);
+      }
+
+      // desktop wheel: one line per notch, clamped
       let wheelAcc = 0;
-      const WHEEL_THRESHOLD = isTouch ? 0 : 40;
-
       window.addEventListener('wheel', (e) => {
         e.preventDefault();
         wheelAcc += e.deltaY;
-        if (wheelAcc > WHEEL_THRESHOLD) {
+        if (wheelAcc > 30) {
           wheelAcc = 0;
-          stepForward();
-        } else if (wheelAcc < -WHEEL_THRESHOLD) {
+          target = clamp(Math.round(target) + 1);
+        } else if (wheelAcc < -30) {
           wheelAcc = 0;
-          stepBackward();
+          target = clamp(Math.round(target) - 1);
         }
       }, { passive: false });
 
-      // touch: use total finger travel to decide steps, then CLAMP.
-      // A single swipe moves as many lines as fit, but never past the end.
-      let touchStartY = 0;
-      let touchLastY = 0;
-      let touchMoved = false;
-
+      // mobile touch: finger travel maps continuously to lines, clamped
+      let lastTouchY = 0;
       window.addEventListener('touchstart', (e) => {
-        touchStartY = e.touches[0].clientY;
-        touchLastY = touchStartY;
-        touchMoved = false;
+        lastTouchY = e.touches[0].clientY;
         kickVideo();
       }, { passive: true });
 
       window.addEventListener('touchmove', (e) => {
         e.preventDefault();
         const y = e.touches[0].clientY;
-        const delta = touchLastY - y;   // positive = finger up = scroll down
-        touchLastY = y;
-
-        // convert finger travel to line steps continuously
-        if (Math.abs(delta) > 0.5) {
-          touchMoved = true;
-          // 1 line per ~60px of finger travel on mobile
-          const linesToMove = delta / 60;
-          setTarget(targetFloat + linesToMove);
-        }
+        const delta = lastTouchY - y;   // positive = finger up = forward
+        lastTouchY = y;
+        // ~55px of finger travel = 1 line
+        nudge(delta / 55);
       }, { passive: false });
 
       window.addEventListener('touchend', () => {
-        if (!touchMoved) {
-          // tap without drag: do nothing
-        }
-        // snap to nearest whole line for a clean stop
-        setTarget(Math.round(targetFloat));
-        touchStartY = 0;
-        touchLastY = 0;
+        // snap to nearest whole line
+        target = clamp(Math.round(target));
       }, { passive: true });
 
+      // keyboard
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); stepForward(); }
-        else if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); stepBackward(); }
+        if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+          e.preventDefault();
+          target = clamp(Math.round(target) + 1);
+        } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+          e.preventDefault();
+          target = clamp(Math.round(target) - 1);
+        }
       });
 
-      // --- init ---
-      recalc();
-      applyTransform();
-      syncVideoTarget();
-      rafId = requestAnimationFrame(stepLoop);
+      // ---------- init ----------
+      // recalc after fonts/layout settle, and on resize/orientation
+      setTimeout(recomputeGeometry, 0);
+      setTimeout(recomputeGeometry, 100);
+      setTimeout(recomputeGeometry, 500);
 
-      window.addEventListener('resize', () => {
-        recalc();
-      });
-      window.addEventListener('orientationchange', () => setTimeout(recalc, 300));
+      window.addEventListener('resize', recomputeGeometry);
+      window.addEventListener('orientationchange', () => setTimeout(recomputeGeometry, 300));
 
       if (document.fonts && document.fonts.ready) {
-        document.fonts.ready.then(recalc);
+        document.fonts.ready.then(recomputeGeometry);
       }
     })();
   </script>
