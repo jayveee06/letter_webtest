@@ -54,8 +54,7 @@
       object-fit: cover;
     }
 
-    /* soft fade inside the box, blending video edges into black.
-       drawn as an overlay gradient — no border, no ring, no mask. */
+    /* soft fade inside the box, blending video edges into black */
     .video-box::after {
       content: '';
       position: absolute;
@@ -66,7 +65,6 @@
         linear-gradient(to right,   #000000 0%, rgba(0,0,0,0) 8%,  rgba(0,0,0,0) 92%, #000000 100%);
     }
 
-    /* debug overlay — only shown if video errors out */
     .video-error {
       position: absolute;
       inset: 0;
@@ -121,7 +119,7 @@
     .letter-track {
       display: flex;
       flex-direction: column;
-      transition: transform 0.5s cubic-bezier(0.25, 0.9, 0.3, 1);
+      transition: transform 0.45s cubic-bezier(0.22, 0.9, 0.35, 1);
       will-change: transform;
     }
 
@@ -175,7 +173,7 @@
         disablepictureinpicture
       >
         <!-- EDIT THIS LINE — must be H.264/AAC MP4 -->
-        <source src="butterlfy_mobile.mp4" type="video/mp4">
+        <source src="butterlfy.mp4" type="video/mp4">
       </video>
       <div class="video-error">video failed to load<br>(codec/path issue)</div>
     </div>
@@ -237,7 +235,7 @@
 
       const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 
-      // --- detect whether the video actually decodes on this device ---
+      // --- video ready detection ---
       let videoReady = false;
       let videoDuration = 0;
 
@@ -290,7 +288,7 @@
       });
       audio.addEventListener('ended', () => { audio.currentTime = 0; audio.play().catch(()=>{}); });
 
-      // --- line stepping ---
+      // --- line geometry ---
       function getLineHeight() {
         const t = lines[0];
         if (!t) return 0;
@@ -302,14 +300,68 @@
       }
 
       let LINE_HEIGHT = getLineHeight();
-      let currentIndex = 0;
-      const totalLines = lines.length;
-      const maxIndex = Math.max(0, totalLines - 3);
+      let maxIndex = 0;            // last valid top index (total - 3)
+      let currentFloat = 0;        // continuous scroll position, clamped
+      let targetFloat = 0;         // where we want to be
+      let rafId = null;
 
+      function recalc() {
+        LINE_HEIGHT = getLineHeight();
+        const totalLines = lines.length;
+        // the topmost line we can show so that exactly 3 lines fill the viewport
+        maxIndex = Math.max(0, totalLines - 3);
+        // clamp current position into the valid range
+        currentFloat = Math.min(Math.max(currentFloat, 0), maxIndex);
+        targetFloat = Math.min(Math.max(targetFloat, 0), maxIndex);
+        applyTransform();
+        syncVideoTarget();
+      }
+
+      function applyTransform() {
+        track.style.transform = `translateY(-${currentFloat * LINE_HEIGHT}px)`;
+
+        // fade every line that is above the current top
+        const topLine = Math.floor(currentFloat + 0.0001);
+        lines.forEach((line, i) => {
+          if (i < topLine) line.classList.add('faded');
+          else line.classList.remove('faded');
+        });
+      }
+
+      // --- smooth stepped scroll ---
+      // We move currentFloat toward targetFloat each frame, then snap the text
+      // to whole lines only when close. This is what makes it feel smooth on
+      // mobile instead of a hard jump every time the threshold is crossed.
+      function stepLoop() {
+        const diff = targetFloat - currentFloat;
+        if (Math.abs(diff) > 0.001) {
+          currentFloat += diff * 0.25; // easing
+          if (Math.abs(targetFloat - currentFloat) < 0.01) {
+            currentFloat = targetFloat;
+          }
+        } else {
+          currentFloat = targetFloat;
+        }
+        applyTransform();
+        rafId = requestAnimationFrame(stepLoop);
+      }
+
+      function setTarget(newTarget) {
+        // HARD CLAMP — this is the fix for "text disappears and scroll goes on forever"
+        const clamped = Math.min(Math.max(newTarget, 0), maxIndex);
+        if (clamped !== targetFloat) {
+          targetFloat = clamped;
+        }
+      }
+
+      function stepForward() { setTarget(Math.round(targetFloat) + 1); }
+      function stepBackward() { setTarget(Math.round(targetFloat) - 1); }
+
+      // --- video sync ---
       let targetVideoTime = 0;
       function syncVideoTarget() {
         if (!videoReady || videoDuration <= 0) return;
-        const ratio = maxIndex > 0 ? currentIndex / maxIndex : 0;
+        const ratio = maxIndex > 0 ? currentFloat / maxIndex : 0;
         targetVideoTime = ratio * videoDuration;
       }
 
@@ -325,65 +377,78 @@
       }
       requestAnimationFrame(videoLoop);
 
-      function updateView() {
-        track.style.transform = `translateY(-${currentIndex * LINE_HEIGHT}px)`;
-        lines.forEach((line, i) => {
-          if (i < currentIndex) line.classList.add('faded');
-          else line.classList.remove('faded');
-        });
-        syncVideoTarget();
-      }
+      // --- scroll input: velocity-based, clamped ---
+      let wheelAcc = 0;
+      const WHEEL_THRESHOLD = isTouch ? 0 : 40;
 
-      function stepForward() { if (currentIndex < maxIndex) { currentIndex++; updateView(); } }
-      function stepBackward() { if (currentIndex > 0) { currentIndex--; updateView(); } }
+      window.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        wheelAcc += e.deltaY;
+        if (wheelAcc > WHEEL_THRESHOLD) {
+          wheelAcc = 0;
+          stepForward();
+        } else if (wheelAcc < -WHEEL_THRESHOLD) {
+          wheelAcc = 0;
+          stepBackward();
+        }
+      }, { passive: false });
 
-      // --- scroll input ---
-      let acc = 0;
-      const THRESH = isTouch ? 20 : 40;
-      function handleDelta(d) {
-        acc += d;
-        if (acc > THRESH) { acc = 0; stepForward(); }
-        else if (acc < -THRESH) { acc = 0; stepBackward(); }
-      }
+      // touch: use total finger travel to decide steps, then CLAMP.
+      // A single swipe moves as many lines as fit, but never past the end.
+      let touchStartY = 0;
+      let touchLastY = 0;
+      let touchMoved = false;
 
-      window.addEventListener('wheel', (e) => { e.preventDefault(); handleDelta(e.deltaY); }, { passive: false });
-
-      let lastY = 0;
       window.addEventListener('touchstart', (e) => {
-        lastY = e.touches[0].clientY;
-        acc = 0;
+        touchStartY = e.touches[0].clientY;
+        touchLastY = touchStartY;
+        touchMoved = false;
         kickVideo();
       }, { passive: true });
 
       window.addEventListener('touchmove', (e) => {
         e.preventDefault();
         const y = e.touches[0].clientY;
-        const d = lastY - y;
-        lastY = y;
-        handleDelta(d);
+        const delta = touchLastY - y;   // positive = finger up = scroll down
+        touchLastY = y;
+
+        // convert finger travel to line steps continuously
+        if (Math.abs(delta) > 0.5) {
+          touchMoved = true;
+          // 1 line per ~60px of finger travel on mobile
+          const linesToMove = delta / 60;
+          setTarget(targetFloat + linesToMove);
+        }
       }, { passive: false });
 
-      window.addEventListener('touchend', () => { lastY = 0; acc = 0; }, { passive: true });
+      window.addEventListener('touchend', () => {
+        if (!touchMoved) {
+          // tap without drag: do nothing
+        }
+        // snap to nearest whole line for a clean stop
+        setTarget(Math.round(targetFloat));
+        touchStartY = 0;
+        touchLastY = 0;
+      }, { passive: true });
 
       window.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); stepForward(); }
         else if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); stepBackward(); }
       });
 
-      function recalc() {
-        const nh = getLineHeight();
-        if (Math.abs(nh - LINE_HEIGHT) > 0.5) {
-          LINE_HEIGHT = nh;
-          track.style.transform = `translateY(-${currentIndex * LINE_HEIGHT}px)`;
-        }
-        syncVideoTarget();
-      }
-      window.addEventListener('resize', recalc);
+      // --- init ---
+      recalc();
+      applyTransform();
+      syncVideoTarget();
+      rafId = requestAnimationFrame(stepLoop);
+
+      window.addEventListener('resize', () => {
+        recalc();
+      });
       window.addEventListener('orientationchange', () => setTimeout(recalc, 300));
 
-      setTimeout(() => { recalc(); updateView(); syncVideoTarget(); }, 50);
       if (document.fonts && document.fonts.ready) {
-        document.fonts.ready.then(() => { recalc(); updateView(); });
+        document.fonts.ready.then(recalc);
       }
     })();
   </script>
