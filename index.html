@@ -36,13 +36,12 @@
       text-align: center;
     }
 
+    /* video box — no border, no shadow, no mask outline */
     .video-box {
       width: 40%;
       margin: 0 auto 1.2rem;
-      border-radius: 6px;
-      overflow: hidden;
-      background: #000000;
       position: relative;
+      background: #000000;
       min-height: 60px;
     }
 
@@ -55,15 +54,16 @@
       object-fit: cover;
     }
 
+    /* soft fade inside the box, blending video edges into black.
+       drawn as an overlay gradient — no border, no ring, no mask. */
     .video-box::after {
       content: '';
       position: absolute;
       inset: 0;
       pointer-events: none;
-      border-radius: 6px;
-      box-shadow:
-        inset 0 0 12px 6px #000000,
-        inset 0 0 4px 2px #000000;
+      background:
+        linear-gradient(to bottom,  #000000 0%, rgba(0,0,0,0) 14%, rgba(0,0,0,0) 86%, #000000 100%),
+        linear-gradient(to right,   #000000 0%, rgba(0,0,0,0) 8%,  rgba(0,0,0,0) 92%, #000000 100%);
     }
 
     /* debug overlay — only shown if video errors out */
@@ -258,7 +258,6 @@
         videoBox.classList.add('error');
       });
 
-      // Try to start the video. Mobile needs muted + a gesture for some devices.
       function kickVideo() {
         video.muted = true;
         const p = video.play();
