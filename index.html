@@ -36,7 +36,7 @@
       text-align: center;
     }
 
-    /* small video box at the top of the letter – 60% smaller (40% width) */
+    /* video box — NO mask, NO opacity tricks. Just a plain black box. */
     .video-box {
       width: 40%;
       margin: 0 auto 1.2rem;
@@ -44,41 +44,7 @@
       overflow: hidden;
       background: #000000;
       position: relative;
-      /* keep a minimum height so the box is visible even before the video paints */
       min-height: 60px;
-    }
-
-    /* the feather mask is applied to an INNER wrapper, not the box itself,
-       so a decoding failure on the mask doesn't hide the video entirely */
-    .video-feather {
-      width: 100%;
-      height: 100%;
-
-      -webkit-mask-image:
-        linear-gradient(to bottom,
-          transparent 0%,
-          black 14.4%,
-          black 85.6%,
-          transparent 100%),
-        linear-gradient(to right,
-          transparent 0%,
-          black 7.2%,
-          black 92.8%,
-          transparent 100%);
-      -webkit-mask-composite: source-in;
-
-      mask-image:
-        linear-gradient(to bottom,
-          transparent 0%,
-          black 14.4%,
-          black 85.6%,
-          transparent 100%),
-        linear-gradient(to right,
-          transparent 0%,
-          black 7.2%,
-          black 92.8%,
-          transparent 100%);
-      mask-composite: intersect;
     }
 
     .video-box video {
@@ -86,22 +52,20 @@
       width: 100%;
       height: auto;
       pointer-events: none;
-      /* ensure it paints on mobile */
-      object-fit: cover;
       background: #000000;
+      object-fit: cover;
     }
 
-    /* mobile: if the video truly can't decode, show a subtle placeholder dot */
-    .video-box.no-video::after {
+    /* soft edge via a tiny box-shadow ring on the container instead of a mask */
+    .video-box::after {
       content: '';
       position: absolute;
-      top: 50%;
-      left: 50%;
-      width: 6px;
-      height: 6px;
-      margin: -3px 0 0 -3px;
-      border-radius: 50%;
-      background: #222;
+      inset: 0;
+      pointer-events: none;
+      border-radius: 6px;
+      box-shadow:
+        inset 0 0 12px 6px #000000,
+        inset 0 0 4px 2px #000000;
     }
 
     .letter-viewport {
@@ -111,32 +75,6 @@
       display: flex;
       flex-direction: column;
       justify-content: flex-start;
-
-      -webkit-mask-image:
-        linear-gradient(to bottom,
-          transparent 0%,
-          black 14%,
-          black 86%,
-          transparent 100%),
-        linear-gradient(to right,
-          transparent 0%,
-          black 8%,
-          black 92%,
-          transparent 100%);
-      -webkit-mask-composite: source-in;
-
-      mask-image:
-        linear-gradient(to bottom,
-          transparent 0%,
-          black 14%,
-          black 86%,
-          transparent 100%),
-        linear-gradient(to right,
-          transparent 0%,
-          black 8%,
-          black 92%,
-          transparent 100%);
-      mask-composite: intersect;
     }
 
     .letter-viewport-inner {
@@ -145,6 +83,26 @@
       height: 100%;
       overflow: hidden;
       position: relative;
+    }
+
+    /* soft fade at the top/bottom of the letter only — simple, widely supported */
+    .letter-viewport::before,
+    .letter-viewport::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 18%;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .letter-viewport::before {
+      top: 0;
+      background: linear-gradient(to bottom, #000000 0%, rgba(0,0,0,0) 100%);
+    }
+    .letter-viewport::after {
+      bottom: 0;
+      background: linear-gradient(to top, #000000 0%, rgba(0,0,0,0) 100%);
     }
 
     .letter-track {
@@ -162,18 +120,15 @@
       white-space: normal;
       word-break: break-word;
       padding: 0.2rem 0;
-      transition: opacity 0.5s ease, filter 0.5s ease, color 0.5s ease;
+      transition: opacity 0.5s ease, color 0.5s ease;
       opacity: 1;
       min-height: 1.9em;
     }
 
-    .line.spacer {
-      min-height: 1.9em;
-    }
+    .line.spacer { min-height: 1.9em; }
 
     .line.faded {
       opacity: 0;
-      filter: brightness(0);
       color: #000000;
     }
 
@@ -186,53 +141,41 @@
       text-transform: uppercase;
     }
 
-    audio {
-      display: none;
-    }
+    audio { display: none; }
 
     @media (max-width: 480px) {
-      body {
-        padding: 1rem 0.75rem;
-      }
-      .line {
-        font-size: 0.95rem;
-      }
-      .notepad {
-        max-width: 100%;
-      }
+      body { padding: 1rem 0.75rem; }
+      .line { font-size: 0.95rem; }
+      .notepad { max-width: 100%; }
     }
   </style>
 </head>
 <body>
   <div class="notepad">
-    <!-- small video box – plays forward/backward with scroll -->
+
+    <!-- plain video box, no mask, autoplay muted -->
     <div class="video-box" id="videoBox">
-      <div class="video-feather">
-        <video
-          id="scrollVideo"
-          muted
-          autoplay
-          playsinline
-          webkit-playsinline
-          x5-playsinline
-          preload="auto"
-          disablepictureinpicture
-        >
-          <!-- ============================================================
-               VIDEO SOURCE — EDIT THIS LINE
-               Use an MP4 encoded as H.264 + AAC (the most compatible combo
-               for iOS Safari and Android Chrome). Avoid HEVC/H.265 and .mov.
-               ============================================================ -->
-          <source src="butterlfy.mp4" type="video/mp4">
-          <!-- ============================================================ -->
-        </video>
-      </div>
+      <video
+        id="scrollVideo"
+        muted
+        autoplay
+        loop
+        playsinline
+        webkit-playsinline
+        x5-playsinline
+        preload="auto"
+        disablepictureinpicture
+        poster=""
+      >
+        <!-- EDIT THIS LINE — must be H.264/AAC MP4 -->
+        <source src="butterlfy.mp4" type="video/mp4">
+      </video>
     </div>
 
     <div class="letter-viewport" id="letterViewport">
       <div class="letter-viewport-inner">
         <div class="letter-track" id="letterTrack">
-          <div class="line">it does commit</div>
+          <div class="line">Lorem ipsum dolor sit amet,</div>
           <div class="line">consectetur adipiscing elit.</div>
           <div class="line">Sed do eiusmod tempor incididunt ut labore.</div>
           <div class="line spacer">&nbsp;</div>
@@ -272,14 +215,9 @@
     <div class="hint">↕</div>
   </div>
 
-  <!-- ============================================================
-       AUDIO SOURCE — EDIT THIS ONE LINE
-       ============================================================ -->
   <audio id="bgAudio" loop preload="auto" playsinline webkit-playsinline>
     <source src="OMORI OST - 004 Spaces In-between.mp3" type="audio/mpeg">
-    Your browser does not support the audio element.
   </audio>
-  <!-- ============================================================ -->
 
   <script>
     (function() {
@@ -287,103 +225,93 @@
       const track = document.getElementById('letterTrack');
       const lines = Array.from(track.querySelectorAll('.line'));
       const video = document.getElementById('scrollVideo');
-      const videoBox = document.getElementById('videoBox');
 
       const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 
-      // ----- detect whether the video can actually play/display -----
-      let videoUsable = false;
+      // --- VIDEO: start it for real, then scrub currentTime with scroll ---
+      // We never call pause() on mobile. The video plays naturally; the scrub
+      // loop sets currentTime which "wins" over playback.
       let videoDuration = 0;
+      let videoReady = false;
 
-      function markVideoUsable() {
-        if (video.videoWidth > 0 && video.videoHeight > 0) {
-          videoUsable = true;
-          videoBox.classList.remove('no-video');
-          if (video.duration && isFinite(video.duration)) {
-            videoDuration = video.duration;
-          }
+      function initVideo() {
+        if (!video) return;
+        video.muted = true;              // required for autoplay
+        video.setAttribute('muted', '');
+
+        // Try to start. On iOS this must happen inside a gesture.
+        const p = video.play();
+        if (p && p.catch) {
+          p.catch(() => {
+            // blocked — wait for first touch/click
+            const kick = () => {
+              video.muted = true;
+              video.play().catch(() => {});
+              document.removeEventListener('touchstart', kick);
+              document.removeEventListener('click', kick);
+              document.removeEventListener('pointerdown', kick);
+            };
+            document.addEventListener('touchstart', kick, { passive: true, once: true });
+            document.addEventListener('click', kick, { passive: true, once: true });
+            document.addEventListener('pointerdown', kick, { passive: true, once: true });
+          });
         }
+
+        const onReady = () => {
+          videoReady = true;
+          if (isFinite(video.duration)) videoDuration = video.duration;
+        };
+        video.addEventListener('loadedmetadata', onReady);
+        video.addEventListener('loadeddata', onReady);
+        video.addEventListener('canplay', onReady);
+        video.addEventListener('playing', onReady);
+
+        video.addEventListener('error', () => {
+          console.warn('VIDEO ERROR', video.error);
+        });
+
+        // nudge the decoder
+        try { video.load(); } catch (e) {}
       }
 
-      video.addEventListener('loadedmetadata', markVideoUsable);
-      video.addEventListener('loadeddata', markVideoUsable);
-      video.addEventListener('canplay', markVideoUsable);
-      video.addEventListener('playing', markVideoUsable);
-
-      // If the source fails outright, show a placeholder dot instead of blank space
-      video.addEventListener('error', () => {
-        console.warn('video failed to load', video.error);
-        videoBox.classList.add('no-video');
-      });
-
-      // iOS: a muted, playsinline, autoplay video needs to actually be started
-      // once. We call play() then immediately pause — this makes iOS decode and
-      // paint the first frame, after which currentTime writes work.
-      function primeVideo() {
-        try {
-          const p = video.play();
-          if (p && p.then) {
-            p.then(() => {
-              video.pause();
-              try { video.currentTime = 0; } catch (e) {}
-              markVideoUsable();
-            }).catch(() => {
-              // play() rejected — still try to read dimensions
-              markVideoUsable();
-            });
-          } else {
-            video.pause();
-          }
-        } catch (e) {}
-        markVideoUsable();
-      }
-
-      // call it a few times as the page settles
-      setTimeout(primeVideo, 100);
-      setTimeout(primeVideo, 600);
-      setTimeout(primeVideo, 1500);
+      initVideo();
+      // retry a few times as page settles
+      setTimeout(() => { video.muted = true; video.play().catch(() => {}); }, 300);
+      setTimeout(() => { video.muted = true; video.play().catch(() => {}); }, 1200);
 
       if (isTouch) {
-        window.addEventListener('touchstart', primeVideo, { passive: true, once: true });
-        window.addEventListener('pointerdown', primeVideo, { passive: true, once: true });
-        window.addEventListener('click', primeVideo, { passive: true, once: true });
+        window.addEventListener('touchstart', () => {
+          video.muted = true;
+          video.play().catch(() => {});
+        }, { passive: true, once: true });
       }
 
-      // ----- audio: triggered by scrolling -----
+      // --- AUDIO: starts on scroll ---
       audio.volume = 0.45;
       let audioStarted = false;
-
-      function startAudioOnScroll() {
+      function startAudio() {
         if (audioStarted) return;
         audioStarted = true;
-        const p = audio.play();
-        if (p && p.catch) p.catch(e => console.log('audio play blocked', e));
+        audio.play().catch(e => console.log('audio blocked', e));
       }
-
-      window.addEventListener('wheel', startAudioOnScroll, { passive: true });
-      window.addEventListener('touchmove', startAudioOnScroll, { passive: true });
-      window.addEventListener('touchend', startAudioOnScroll, { passive: true });
-      window.addEventListener('pointerdown', startAudioOnScroll, { passive: true });
+      window.addEventListener('wheel', startAudio, { passive: true });
+      window.addEventListener('touchmove', startAudio, { passive: true });
+      window.addEventListener('touchend', startAudio, { passive: true });
+      window.addEventListener('pointerdown', startAudio, { passive: true });
       window.addEventListener('keydown', (e) => {
-        if (['ArrowDown','ArrowUp','PageDown','PageUp'].includes(e.key)) {
-          startAudioOnScroll();
-        }
+        if (['ArrowDown','ArrowUp','PageDown','PageUp'].includes(e.key)) startAudio();
       });
+      audio.addEventListener('ended', () => { audio.currentTime = 0; audio.play().catch(()=>{}); });
 
-      audio.addEventListener('ended', () => {
-        audio.currentTime = 0;
-        audio.play().catch(e => {});
-      });
-
-      // ----- line stepping logic -----
+      // --- LINE STEPPING ---
       function getLineHeight() {
-        const testLine = lines[0];
-        if (!testLine) return 0;
-        const style = window.getComputedStyle(testLine);
-        const fontSize = parseFloat(style.fontSize);
-        const lineHeightRatio = parseFloat(style.lineHeight) / fontSize;
-        const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
-        return (fontSize * lineHeightRatio) + padding;
+        const t = lines[0];
+        if (!t) return 0;
+        const s = window.getComputedStyle(t);
+        const fs = parseFloat(s.fontSize);
+        const lh = parseFloat(s.lineHeight) / fs;
+        const pad = parseFloat(s.paddingTop) + parseFloat(s.paddingBottom);
+        return fs * lh + pad;
       }
 
       let LINE_HEIGHT = getLineHeight();
@@ -392,23 +320,21 @@
       const maxIndex = Math.max(0, totalLines - 3);
 
       let targetVideoTime = 0;
-
       function syncVideoTarget() {
-        if (!videoUsable || videoDuration <= 0) return;
+        if (!videoReady || videoDuration <= 0) return;
         const ratio = maxIndex > 0 ? currentIndex / maxIndex : 0;
         targetVideoTime = ratio * videoDuration;
       }
 
+      // Scrub loop — drives video.currentTime toward target every frame.
+      // Because the video is also playing, setting currentTime each frame
+      // effectively overrides playback and makes it follow the scroll.
       function videoLoop() {
-        if (videoUsable && videoDuration > 0) {
+        if (videoReady && videoDuration > 0) {
           const diff = targetVideoTime - video.currentTime;
-          if (Math.abs(diff) > 0.005) {
-            const step = Math.min(Math.abs(diff), 0.05) * Math.sign(diff);
-            try {
-              video.currentTime = Math.max(0, Math.min(videoDuration, video.currentTime + step));
-            } catch (e) {}
-          } else {
-            try { video.currentTime = targetVideoTime; } catch (e) {}
+          if (Math.abs(diff) > 0.01) {
+            const step = Math.min(Math.abs(diff), 0.08) * Math.sign(diff);
+            try { video.currentTime = Math.max(0, Math.min(videoDuration, video.currentTime + step)); } catch (e) {}
           }
         }
         requestAnimationFrame(videoLoop);
@@ -424,80 +350,58 @@
         syncVideoTarget();
       }
 
-      function stepForward() {
-        if (currentIndex < maxIndex) { currentIndex++; updateView(); }
-      }
-      function stepBackward() {
-        if (currentIndex > 0) { currentIndex--; updateView(); }
-      }
+      function stepForward() { if (currentIndex < maxIndex) { currentIndex++; updateView(); } }
+      function stepBackward() { if (currentIndex > 0) { currentIndex--; updateView(); } }
 
-      // ----- scroll / wheel / touch handling -----
-      let scrollAccumulator = 0;
-      const SCROLL_THRESHOLD = isTouch ? 25 : 40;
-
-      function handleScrollDelta(delta) {
-        scrollAccumulator += delta;
-        if (scrollAccumulator > SCROLL_THRESHOLD) {
-          scrollAccumulator = 0;
-          stepForward();
-        } else if (scrollAccumulator < -SCROLL_THRESHOLD) {
-          scrollAccumulator = 0;
-          stepBackward();
-        }
+      // --- SCROLL INPUT ---
+      let acc = 0;
+      const THRESH = isTouch ? 20 : 40;
+      function handleDelta(d) {
+        acc += d;
+        if (acc > THRESH) { acc = 0; stepForward(); }
+        else if (acc < -THRESH) { acc = 0; stepBackward(); }
       }
 
-      window.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        handleScrollDelta(e.deltaY);
-      }, { passive: false });
+      window.addEventListener('wheel', (e) => { e.preventDefault(); handleDelta(e.deltaY); }, { passive: false });
 
-      let touchLastY = 0;
+      let lastY = 0;
       window.addEventListener('touchstart', (e) => {
-        touchLastY = e.touches[0].clientY;
-        scrollAccumulator = 0;
+        lastY = e.touches[0].clientY;
+        acc = 0;
+        // make sure the video is running so scrubbing works
+        video.muted = true;
+        video.play().catch(() => {});
       }, { passive: true });
 
       window.addEventListener('touchmove', (e) => {
         e.preventDefault();
-        const currentY = e.touches[0].clientY;
-        const delta = touchLastY - currentY;
-        touchLastY = currentY;
-        handleScrollDelta(delta);
+        const y = e.touches[0].clientY;
+        const d = lastY - y;
+        lastY = y;
+        handleDelta(d);
       }, { passive: false });
 
-      window.addEventListener('touchend', () => {
-        touchLastY = 0;
-        scrollAccumulator = 0;
-      }, { passive: true });
+      window.addEventListener('touchend', () => { lastY = 0; acc = 0; }, { passive: true });
 
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowDown' || e.key === 'PageDown') {
-          e.preventDefault(); stepForward();
-        } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
-          e.preventDefault(); stepBackward();
-        }
+        if (e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); stepForward(); }
+        else if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); stepBackward(); }
       });
 
-      function recalcLayout() {
-        const newLineHeight = getLineHeight();
-        if (Math.abs(newLineHeight - LINE_HEIGHT) > 0.5) {
-          LINE_HEIGHT = newLineHeight;
+      function recalc() {
+        const nh = getLineHeight();
+        if (Math.abs(nh - LINE_HEIGHT) > 0.5) {
+          LINE_HEIGHT = nh;
           track.style.transform = `translateY(-${currentIndex * LINE_HEIGHT}px)`;
         }
         syncVideoTarget();
       }
+      window.addEventListener('resize', recalc);
+      window.addEventListener('orientationchange', () => setTimeout(recalc, 300));
 
-      window.addEventListener('resize', recalcLayout);
-      window.addEventListener('orientationchange', () => setTimeout(recalcLayout, 300));
-
-      setTimeout(() => {
-        recalcLayout();
-        updateView();
-        syncVideoTarget();
-      }, 50);
-
+      setTimeout(() => { recalc(); updateView(); syncVideoTarget(); }, 50);
       if (document.fonts && document.fonts.ready) {
-        document.fonts.ready.then(() => { recalcLayout(); updateView(); });
+        document.fonts.ready.then(() => { recalc(); updateView(); });
       }
     })();
   </script>
