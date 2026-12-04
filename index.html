@@ -24,10 +24,9 @@
       justify-content: center;
       align-items: center;
       padding: 1.5rem 1rem;
-      touch-action: none;      /* let JS fully control touch scroll */
+      touch-action: none;
     }
 
-    /* wider container, same height feel */
     .notepad {
       max-width: 720px;
       width: 100%;
@@ -44,8 +43,17 @@
       border-radius: 6px;
       overflow: hidden;
       background: #000000;
+      position: relative;
+      /* keep a minimum height so the box is visible even before the video paints */
+      min-height: 60px;
+    }
 
-      /* feathered edges — increased by 20% (top/bottom 14.4%, left/right 7.2%) */
+    /* the feather mask is applied to an INNER wrapper, not the box itself,
+       so a decoding failure on the mask doesn't hide the video entirely */
+    .video-feather {
+      width: 100%;
+      height: 100%;
+
       -webkit-mask-image:
         linear-gradient(to bottom,
           transparent 0%,
@@ -78,9 +86,24 @@
       width: 100%;
       height: auto;
       pointer-events: none;
+      /* ensure it paints on mobile */
+      object-fit: cover;
+      background: #000000;
     }
 
-    /* viewport shows only 3 lines at a time – wider, same height */
+    /* mobile: if the video truly can't decode, show a subtle placeholder dot */
+    .video-box.no-video::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 6px;
+      height: 6px;
+      margin: -3px 0 0 -3px;
+      border-radius: 50%;
+      background: #222;
+    }
+
     .letter-viewport {
       position: relative;
       height: calc(1.9 * 1.05rem * 3 + 2.4rem);
@@ -89,7 +112,6 @@
       flex-direction: column;
       justify-content: flex-start;
 
-      /* feathered edges on all four sides */
       -webkit-mask-image:
         linear-gradient(to bottom,
           transparent 0%,
@@ -117,7 +139,6 @@
       mask-composite: intersect;
     }
 
-    /* padding inside the viewport so first line isn't clipped by the mask */
     .letter-viewport-inner {
       padding-top: 1.2rem;
       padding-bottom: 1.2rem;
@@ -126,7 +147,6 @@
       position: relative;
     }
 
-    /* wrapper that holds all lines, moves with scroll */
     .letter-track {
       display: flex;
       flex-direction: column;
@@ -134,7 +154,6 @@
       will-change: transform;
     }
 
-    /* each line – wraps cleanly inside the wider box */
     .line {
       line-height: 1.9;
       font-size: 1.05rem;
@@ -148,19 +167,16 @@
       min-height: 1.9em;
     }
 
-    /* blank spacer lines */
     .line.spacer {
       min-height: 1.9em;
     }
 
-    /* lines fading to black (previous ones) */
     .line.faded {
       opacity: 0;
       filter: brightness(0);
       color: #000000;
     }
 
-    /* small hint */
     .hint {
       margin-top: 1.5rem;
       font-size: 0.65rem;
@@ -170,12 +186,10 @@
       text-transform: uppercase;
     }
 
-    /* hidden audio element */
     audio {
       display: none;
     }
 
-    /* mobile tweaks */
     @media (max-width: 480px) {
       body {
         padding: 1rem 0.75rem;
@@ -192,76 +206,63 @@
 <body>
   <div class="notepad">
     <!-- small video box – plays forward/backward with scroll -->
-    <div class="video-box">
-      <video id="scrollVideo" muted playsinline webkit-playsinline preload="auto">
-        <!-- ============================================================
-             VIDEO SOURCE — EDIT THIS LINE
-             ============================================================ -->
-        <source src="butterlfy.mp4" type="video/mp4">
-        <!-- ============================================================ -->
-      </video>
+    <div class="video-box" id="videoBox">
+      <div class="video-feather">
+        <video
+          id="scrollVideo"
+          muted
+          autoplay
+          playsinline
+          webkit-playsinline
+          x5-playsinline
+          preload="auto"
+          disablepictureinpicture
+        >
+          <!-- ============================================================
+               VIDEO SOURCE — EDIT THIS LINE
+               Use an MP4 encoded as H.264 + AAC (the most compatible combo
+               for iOS Safari and Android Chrome). Avoid HEVC/H.265 and .mov.
+               ============================================================ -->
+          <source src="butterlfy.mp4" type="video/mp4">
+          <!-- ============================================================ -->
+        </video>
+      </div>
     </div>
 
-    <!-- viewport shows 3 lines, feathered edges on all sides -->
     <div class="letter-viewport" id="letterViewport">
       <div class="letter-viewport-inner">
         <div class="letter-track" id="letterTrack">
-          <!-- stanza 1 -->
           <div class="line">Lorem ipsum dolor sit amet,</div>
           <div class="line">consectetur adipiscing elit.</div>
           <div class="line">Sed do eiusmod tempor incididunt ut labore.</div>
-
-          <!-- spacer -->
           <div class="line spacer">&nbsp;</div>
-
-          <!-- stanza 2 -->
           <div class="line">Ut enim ad minim veniam,</div>
           <div class="line">quis nostrud exercitation ullamco laboris</div>
           <div class="line">nisi ut aliquip ex ea commodo consequat.</div>
           <div class="line">Duis aute irure dolor in reprehenderit</div>
           <div class="line">in voluptate velit esse cillum dolore</div>
           <div class="line">eu fugiat nulla pariatur.</div>
-
-          <!-- spacer -->
           <div class="line spacer">&nbsp;</div>
-
-          <!-- stanza 3 -->
           <div class="line">Excepteur sint occaecat cupidatat non proident,</div>
           <div class="line">sunt in culpa qui officia deserunt mollit anim.</div>
           <div class="line">Sed ut perspiciatis unde omnis iste natus error</div>
           <div class="line">sit voluptatem accusantium doloremque laudantium.</div>
           <div class="line">Totam rem aperiam, eaque ipsa quae ab illo</div>
           <div class="line">inventore veritatis et quasi architecto beatae vitae.</div>
-
-          <!-- spacer -->
           <div class="line spacer">&nbsp;</div>
-
-          <!-- stanza 4 -->
           <div class="line">Nemo enim ipsam voluptatem quia voluptas sit</div>
           <div class="line">aspernatur aut odit aut fugit, sed quia consequuntur</div>
           <div class="line">magni dolores eos qui ratione voluptatem sequi nesciunt.</div>
-
-          <!-- spacer -->
           <div class="line spacer">&nbsp;</div>
-
-          <!-- stanza 5 -->
           <div class="line">Neque porro quisquam est, qui dolorem ipsum</div>
           <div class="line">quia dolor sit amet, consectetur, adipisci velit,</div>
           <div class="line">sed quia non numquam eius modi tempora incidunt</div>
           <div class="line">ut labore et dolore magnam aliquam quaerat voluptatem.</div>
-
-          <!-- spacer -->
           <div class="line spacer">&nbsp;</div>
-
-          <!-- stanza 6 -->
           <div class="line">Ut enim ad minima veniam, quis nostrum</div>
           <div class="line">exercitationem ullam corporis suscipit laboriosam,</div>
           <div class="line">nisi ut aliquid ex ea commodi consequatur.</div>
-
-          <!-- spacer -->
           <div class="line spacer">&nbsp;</div>
-
-          <!-- final stanza -->
           <div class="line">Quis autem vel eum iure reprehenderit</div>
           <div class="line">qui in ea voluptate velit esse quam nihil molestiae.</div>
         </div>
@@ -283,22 +284,78 @@
   <script>
     (function() {
       const audio = document.getElementById('bgAudio');
-      const viewport = document.getElementById('letterViewport');
       const track = document.getElementById('letterTrack');
       const lines = Array.from(track.querySelectorAll('.line'));
       const video = document.getElementById('scrollVideo');
+      const videoBox = document.getElementById('videoBox');
 
       const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 
+      // ----- detect whether the video can actually play/display -----
+      let videoUsable = false;
+      let videoDuration = 0;
+
+      function markVideoUsable() {
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          videoUsable = true;
+          videoBox.classList.remove('no-video');
+          if (video.duration && isFinite(video.duration)) {
+            videoDuration = video.duration;
+          }
+        }
+      }
+
+      video.addEventListener('loadedmetadata', markVideoUsable);
+      video.addEventListener('loadeddata', markVideoUsable);
+      video.addEventListener('canplay', markVideoUsable);
+      video.addEventListener('playing', markVideoUsable);
+
+      // If the source fails outright, show a placeholder dot instead of blank space
+      video.addEventListener('error', () => {
+        console.warn('video failed to load', video.error);
+        videoBox.classList.add('no-video');
+      });
+
+      // iOS: a muted, playsinline, autoplay video needs to actually be started
+      // once. We call play() then immediately pause — this makes iOS decode and
+      // paint the first frame, after which currentTime writes work.
+      function primeVideo() {
+        try {
+          const p = video.play();
+          if (p && p.then) {
+            p.then(() => {
+              video.pause();
+              try { video.currentTime = 0; } catch (e) {}
+              markVideoUsable();
+            }).catch(() => {
+              // play() rejected — still try to read dimensions
+              markVideoUsable();
+            });
+          } else {
+            video.pause();
+          }
+        } catch (e) {}
+        markVideoUsable();
+      }
+
+      // call it a few times as the page settles
+      setTimeout(primeVideo, 100);
+      setTimeout(primeVideo, 600);
+      setTimeout(primeVideo, 1500);
+
+      if (isTouch) {
+        window.addEventListener('touchstart', primeVideo, { passive: true, once: true });
+        window.addEventListener('pointerdown', primeVideo, { passive: true, once: true });
+        window.addEventListener('click', primeVideo, { passive: true, once: true });
+      }
+
       // ----- audio: triggered by scrolling -----
       audio.volume = 0.45;
-
       let audioStarted = false;
 
       function startAudioOnScroll() {
         if (audioStarted) return;
         audioStarted = true;
-        // iOS requires play() inside a user gesture; touchmove counts
         const p = audio.play();
         if (p && p.catch) p.catch(e => console.log('audio play blocked', e));
       }
@@ -308,8 +365,7 @@
       window.addEventListener('touchend', startAudioOnScroll, { passive: true });
       window.addEventListener('pointerdown', startAudioOnScroll, { passive: true });
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp' ||
-            e.key === 'PageDown' || e.key === 'PageUp') {
+        if (['ArrowDown','ArrowUp','PageDown','PageUp'].includes(e.key)) {
           startAudioOnScroll();
         }
       });
@@ -318,45 +374,6 @@
         audio.currentTime = 0;
         audio.play().catch(e => {});
       });
-
-      // ----- video: play forward on scroll down, reverse on scroll up -----
-      let videoDuration = 0;
-      let videoReady = false;
-
-      function markVideoReady() {
-        if (video.duration && isFinite(video.duration)) {
-          videoDuration = video.duration;
-          videoReady = true;
-        }
-      }
-
-      video.addEventListener('loadedmetadata', () => {
-        markVideoReady();
-        video.pause();
-        try { video.currentTime = 0; } catch (e) {}
-      });
-
-      video.addEventListener('loadeddata', markVideoReady);
-      video.addEventListener('canplay', markVideoReady);
-
-      // iOS sometimes needs an explicit load + a touch to decode
-      video.load();
-
-      setTimeout(markVideoReady, 500);
-      setTimeout(markVideoReady, 1500);
-
-      // On iOS, video scrubbing needs a user gesture the first time
-      function primeVideo() {
-        if (!videoReady) markVideoReady();
-        // a silent nudge helps iOS allow currentTime writes later
-        try {
-          if (video.currentTime === 0) video.currentTime = 0.001;
-          video.pause();
-        } catch (e) {}
-      }
-      if (isTouch) {
-        window.addEventListener('touchstart', primeVideo, { passive: true, once: true });
-      }
 
       // ----- line stepping logic -----
       function getLineHeight() {
@@ -377,13 +394,13 @@
       let targetVideoTime = 0;
 
       function syncVideoTarget() {
-        if (!videoReady || videoDuration <= 0) return;
+        if (!videoUsable || videoDuration <= 0) return;
         const ratio = maxIndex > 0 ? currentIndex / maxIndex : 0;
         targetVideoTime = ratio * videoDuration;
       }
 
       function videoLoop() {
-        if (videoReady && videoDuration > 0) {
+        if (videoUsable && videoDuration > 0) {
           const diff = targetVideoTime - video.currentTime;
           if (Math.abs(diff) > 0.005) {
             const step = Math.min(Math.abs(diff), 0.05) * Math.sign(diff);
@@ -400,31 +417,18 @@
 
       function updateView() {
         track.style.transform = `translateY(-${currentIndex * LINE_HEIGHT}px)`;
-
         lines.forEach((line, i) => {
-          const isPrevious = i < currentIndex;
-          if (isPrevious) {
-            line.classList.add('faded');
-          } else {
-            line.classList.remove('faded');
-          }
+          if (i < currentIndex) line.classList.add('faded');
+          else line.classList.remove('faded');
         });
-
         syncVideoTarget();
       }
 
       function stepForward() {
-        if (currentIndex < maxIndex) {
-          currentIndex++;
-          updateView();
-        }
+        if (currentIndex < maxIndex) { currentIndex++; updateView(); }
       }
-
       function stepBackward() {
-        if (currentIndex > 0) {
-          currentIndex--;
-          updateView();
-        }
+        if (currentIndex > 0) { currentIndex--; updateView(); }
       }
 
       // ----- scroll / wheel / touch handling -----
@@ -442,48 +446,38 @@
         }
       }
 
-      // wheel (desktop)
       window.addEventListener('wheel', (e) => {
         e.preventDefault();
         handleScrollDelta(e.deltaY);
       }, { passive: false });
 
-      // touch (mobile) — use touchmove on window with passive:false
-      let touchStartY = 0;
       let touchLastY = 0;
-
       window.addEventListener('touchstart', (e) => {
-        touchStartY = e.touches[0].clientY;
-        touchLastY = touchStartY;
+        touchLastY = e.touches[0].clientY;
         scrollAccumulator = 0;
       }, { passive: true });
 
       window.addEventListener('touchmove', (e) => {
         e.preventDefault();
         const currentY = e.touches[0].clientY;
-        const delta = touchLastY - currentY; // positive = finger moved up = scroll down
+        const delta = touchLastY - currentY;
         touchLastY = currentY;
         handleScrollDelta(delta);
       }, { passive: false });
 
       window.addEventListener('touchend', () => {
-        touchStartY = 0;
         touchLastY = 0;
         scrollAccumulator = 0;
       }, { passive: true });
 
-      // keyboard
       window.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowDown' || e.key === 'PageDown') {
-          e.preventDefault();
-          stepForward();
+          e.preventDefault(); stepForward();
         } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
-          e.preventDefault();
-          stepBackward();
+          e.preventDefault(); stepBackward();
         }
       });
 
-      // ----- layout -----
       function recalcLayout() {
         const newLineHeight = getLineHeight();
         if (Math.abs(newLineHeight - LINE_HEIGHT) > 0.5) {
@@ -494,9 +488,7 @@
       }
 
       window.addEventListener('resize', recalcLayout);
-      window.addEventListener('orientationchange', () => {
-        setTimeout(recalcLayout, 300);
-      });
+      window.addEventListener('orientationchange', () => setTimeout(recalcLayout, 300));
 
       setTimeout(() => {
         recalcLayout();
@@ -505,14 +497,8 @@
       }, 50);
 
       if (document.fonts && document.fonts.ready) {
-        document.fonts.ready.then(() => {
-          recalcLayout();
-          updateView();
-        });
+        document.fonts.ready.then(() => { recalcLayout(); updateView(); });
       }
-
-      video.muted = true;
-      video.pause();
     })();
   </script>
 </body>
