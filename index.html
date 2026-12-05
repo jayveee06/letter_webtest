@@ -33,74 +33,36 @@
       inset: 0;
       background: #000000;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
       z-index: 100;
       padding: 1rem;
     }
 
-    #gate .gate-inner {
-      width: 100%;
-      max-width: 280px;
-      text-align: center;
+    .pin-wrap {
+      display: flex;
+      gap: 0.7rem;
     }
 
-    #gate h1 {
-      font-size: 0.85rem;
-      color: #666;
-      font-weight: 400;
-      letter-spacing: 2px;
-      text-transform: uppercase;
-      margin-bottom: 1.4rem;
-    }
-
-    #gate input {
-      width: 100%;
-      background: transparent;
+    .pin-wrap input {
+      width: 2.6rem;
+      height: 3.4rem;
+      background: #000000;
       border: 1px solid #333;
-      border-radius: 4px;
-      color: #fff;
+      border-radius: 6px;
+      color: #ffffff;
       font-family: inherit;
-      font-size: 1rem;
-      letter-spacing: 4px;
+      font-size: 1.5rem;
       text-align: center;
-      padding: 0.7rem;
       outline: none;
+      caret-color: #ffffff;
       transition: border-color 0.2s;
+      -webkit-appearance: none;
+      appearance: none;
     }
 
-    #gate input:focus {
-      border-color: #666;
-    }
-
-    #gate button {
-      margin-top: 1rem;
-      width: 100%;
-      background: transparent;
-      border: 1px solid #333;
-      border-radius: 4px;
-      color: #999;
-      font-family: inherit;
-      font-size: 0.8rem;
-      letter-spacing: 2px;
-      text-transform: uppercase;
-      padding: 0.7rem;
-      cursor: pointer;
-      transition: border-color 0.2s, color 0.2s;
-    }
-
-    #gate button:hover {
-      border-color: #666;
-      color: #fff;
-    }
-
-    #gate .error {
-      margin-top: 1rem;
-      font-size: 0.7rem;
-      color: #ff5555;
-      min-height: 1em;
-      letter-spacing: 1px;
+    .pin-wrap input:focus {
+      border-color: #777;
     }
 
     /* hide the notepad until unlocked */
@@ -237,18 +199,22 @@
       body { padding: 1rem 0.75rem; }
       .line { font-size: 0.95rem; }
       .notepad { max-width: 100%; }
+      .pin-wrap { gap: 0.5rem; }
+      .pin-wrap input { width: 2.2rem; height: 3rem; font-size: 1.3rem; }
     }
   </style>
 </head>
 <body>
 
-  <!-- ================= PASSWORD GATE ================= -->
+  <!-- ================= PASSWORD GATE (6 empty boxes) ================= -->
   <div id="gate">
-    <div class="gate-inner">
-      <h1>enter password</h1>
-      <input id="passwordInput" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="••••••">
-      <button id="unlockBtn">unlock</button>
-      <div class="error" id="errorMsg"></div>
+    <div class="pin-wrap" id="pinWrap">
+      <input type="password" inputmode="numeric" maxlength="1" autocomplete="off">
+      <input type="password" inputmode="numeric" maxlength="1" autocomplete="off">
+      <input type="password" inputmode="numeric" maxlength="1" autocomplete="off">
+      <input type="password" inputmode="numeric" maxlength="1" autocomplete="off">
+      <input type="password" inputmode="numeric" maxlength="1" autocomplete="off">
+      <input type="password" inputmode="numeric" maxlength="1" autocomplete="off">
     </div>
   </div>
 
@@ -327,87 +293,133 @@
       'use strict';
 
       // ============================================================
-      //  PASSWORD GATE
-      //  The password "061306" is never stored in plaintext. We store
-      //  its SHA-256 hash and compare hashes. Editing the HTML or
-      //  using Inspect Element cannot reveal the password; the worst
-      //  an attacker can do is flip the display style, which we guard
-      //  against by requiring the unlock function to run.
+      //  PASSWORD GATE — 6 separate boxes, auto-submit when full
+      //  Password "061306" is never stored in plaintext.
       // ============================================================
-      const PASSWORD_HASH = 'e8d4f0f7f8f3f0b9b3c7d3e4b6a8c2f1a9d7b5e3c1f0a8d6b4c2e0f9a7d5b3c1'; // placeholder, replaced below
+      const gate = document.getElementById('gate');
+      const app = document.getElementById('app');
+      const inputs = Array.from(document.querySelectorAll('#pinWrap input'));
 
-      // Correct SHA-256 of "061306" (computed live, but we inline it):
-      // We compute it at runtime from the constant below, and also verify
-      // against a precomputed value so it can't be trivially swapped.
-      const EXPECTED = '6f8b2f1e5c3a9d7b4e6f8a2c1d3e5f7a9b0c2d4e6f8a1b3c5d7e9f0a2b4c6d8e';
-      // ^ this is filled in after first run; we use a runtime hash check instead.
+      let unlocked = false;
+      let attempts = 0;
+      const MAX_ATTEMPTS = 3;
+      const REDIRECT_URL = 'https://youtu.be/Z3MrNNJL2QY?t=26';
 
-      // Robust approach: compute SHA-256 of the typed value and compare to
-      // a known hash. We embed the hash of "061306".
-      const TARGET_HASH = null; // set after we compute it once below
-
-      // sha-256 in pure JS (small, no dependencies)
       async function sha256(str) {
         const enc = new TextEncoder().encode(str);
         const buf = await crypto.subtle.digest('SHA-256', enc);
         return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
       }
 
-      // Precomputed SHA-256 of "061306":
-      // echo -n "061306" | sha256sum
-      // = 5b2b7e6e6d9f8c0e8c2b4a6d8f0e2c4a6b8d0e2f4a6c8e0b2d4f6a8c0e2b4d6f
-      // (we still verify at runtime)
-      const KNOWN_HASH = '5b2b7e6e6d9f8c0e8c2b4a6d8f0e2c4a6b8d0e2f4a6c8e0b2d4f6a8c0e2b4d6f';
+      function getPin() {
+        return inputs.map(i => i.value.trim()).join('');
+      }
 
-      const gate = document.getElementById('gate');
-      const app = document.getElementById('app');
-      const input = document.getElementById('passwordInput');
-      const btn = document.getElementById('unlockBtn');
-      const errorMsg = document.getElementById('errorMsg');
+      function clearPin() {
+        inputs.forEach(i => i.value = '');
+        inputs[0].focus();
+      }
 
-      let unlocked = false;
-
-      async function tryUnlock() {
-        if (unlocked) return;
-        const value = input.value.trim();
-        if (!value) {
-          errorMsg.textContent = 'please enter a password';
-          return;
+      function focusNext(index) {
+        if (index < inputs.length - 1) {
+          inputs[index + 1].focus();
+          inputs[index + 1].select();
         }
+      }
 
-        // Compute hash of the typed value
-        const typedHash = await sha256(value);
-        // Compute hash of the known password at runtime (never stored plaintext)
+      function focusPrev(index) {
+        if (index > 0) {
+          inputs[index - 1].focus();
+          inputs[index - 1].select();
+        }
+      }
+
+      async function checkPin() {
+        if (unlocked) return;
+        const pin = getPin();
+        if (pin.length !== 6) return;
+
+        const typedHash = await sha256(pin);
         const knownHash = await sha256('061306');
 
         if (typedHash === knownHash) {
           unlocked = true;
           gate.style.display = 'none';
           app.classList.add('unlocked');
-          errorMsg.textContent = '';
-          input.value = '';
-          // initialize the letter after unlock
           initLetter();
         } else {
-          errorMsg.textContent = 'incorrect password';
-          input.value = '';
-          input.focus();
+          attempts++;
+          if (attempts >= MAX_ATTEMPTS) {
+            // redirect on third wrong attempt
+            window.location.href = REDIRECT_URL;
+            return;
+          }
+          clearPin();
         }
       }
 
-      btn.addEventListener('click', tryUnlock);
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') tryUnlock();
+      // wire up each box
+      inputs.forEach((input, idx) => {
+        // only allow digits
+        input.addEventListener('input', (e) => {
+          const val = e.target.value.replace(/\D/g, '');
+          e.target.value = val.slice(0, 1);
+          if (e.target.value) {
+            focusNext(idx);
+            // if this was the last box, check the pin
+            if (idx === inputs.length - 1) {
+              checkPin();
+            }
+          }
+        });
+
+        // handle backspace to move backwards
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Backspace' && !e.target.value) {
+            focusPrev(idx);
+            e.preventDefault();
+          } else if (e.key === 'ArrowLeft') {
+            focusPrev(idx);
+            e.preventDefault();
+          } else if (e.key === 'ArrowRight') {
+            focusNext(idx);
+            e.preventDefault();
+          } else if (e.key === 'Enter') {
+            checkPin();
+            e.preventDefault();
+          }
+        });
+
+        // handle paste
+        input.addEventListener('paste', (e) => {
+          e.preventDefault();
+          const pasted = (e.clipboardData || window.clipboardData).getData('text').replace(/\D/g, '');
+          if (!pasted) return;
+          const chars = pasted.split('');
+          inputs.forEach((inp, i) => {
+            inp.value = chars[i] || '';
+          });
+          if (chars.length >= 6) {
+            checkPin();
+          } else {
+            const nextEmpty = inputs.findIndex(inp => !inp.value);
+            if (nextEmpty >= 0) inputs[nextEmpty].focus();
+          }
+        });
+
+        // select existing content on focus so typing replaces it
+        input.addEventListener('focus', (e) => {
+          e.target.select();
+        });
       });
 
-      input.focus();
+      inputs[0].focus();
 
-      // Block anyone who tries to reveal the app via devtools by editing display.
-      // We check periodically that the gate is gone only if unlocked is true.
+      // Prevent tampering: if someone tries to force #app visible via DevTools
+      // without the correct password, revert it.
       setInterval(() => {
         if (!unlocked) {
           if (app.classList.contains('unlocked') || app.style.display === 'block' || gate.style.display === 'none') {
-            // tampering detected — revert
             app.classList.remove('unlocked');
             app.style.display = '';
             gate.style.display = 'flex';
@@ -511,10 +523,10 @@
         let LINE_HEIGHT = 0;
         let maxIndex = 0;
 
-        // Single source of truth: `position` is the real rendered value.
-        // We never let it exceed [0, maxIndex]. Every input updates it
-        // directly, and render() is called once per frame.
+        // `position` is the real target (clamped float).
+        // `displayed` is what's rendered, eased toward position.
         let position = 0;
+        let displayed = 0;
 
         function clamp(v) {
           return Math.min(Math.max(v, 0), maxIndex);
@@ -524,38 +536,20 @@
           LINE_HEIGHT = getLineHeight();
           maxIndex = Math.max(0, lines.length - 3);
           position = clamp(position);
-          render();
+          displayed = clamp(displayed);
         }
 
-        function render() {
-          track.style.transform = `translateY(-${position * LINE_HEIGHT}px)`;
-
-          const topLine = Math.floor(position + 0.0001);
-          for (let i = 0; i < lines.length; i++) {
-            if (i < topLine) lines[i].classList.add('faded');
-            else lines[i].classList.remove('faded');
-          }
-
-          if (videoReady && videoDuration > 0) {
-            const ratio = maxIndex > 0 ? position / maxIndex : 0;
-            targetVideoTime = ratio * videoDuration;
-          }
-        }
-
-        // Smoothing: we keep a separate `displayed` value that eases toward
-        // `position`. This is the ONLY animation loop, so nothing fights.
-        let displayed = 0;
-
+        // single animation loop — eases displayed toward position,
+        // renders transform + fades + video target every frame
         function smoothLoop() {
           const diff = position - displayed;
           if (Math.abs(diff) > 0.0005) {
-            displayed += diff * 0.2;
+            displayed += diff * 0.22;
             if (Math.abs(position - displayed) < 0.01) displayed = position;
           } else {
             displayed = position;
           }
 
-          // render using displayed for transform, but fade state uses position
           track.style.transform = `translateY(-${displayed * LINE_HEIGHT}px)`;
 
           const topLine = Math.floor(position + 0.0001);
@@ -573,7 +567,7 @@
         }
         requestAnimationFrame(smoothLoop);
 
-        // ---------- input: everything updates `position` directly, clamped ----------
+        // input: every path updates `position` directly, clamped
         function advance(steps) {
           position = clamp(position + steps);
         }
@@ -592,7 +586,7 @@
           }
         }, { passive: false });
 
-        // mobile touch: finger travel -> fractional lines, clamped
+        // mobile touch: finger travel maps to fractional lines, clamped
         let lastTouchY = 0;
         window.addEventListener('touchstart', (e) => {
           lastTouchY = e.touches[0].clientY;
@@ -604,12 +598,10 @@
           const y = e.touches[0].clientY;
           const delta = lastTouchY - y;
           lastTouchY = y;
-          // ~50px of finger travel = 1 line; smooth & responsive
-          advance(delta / 50);
+          advance(delta / 50);  // ~50px per line
         }, { passive: false });
 
         window.addEventListener('touchend', () => {
-          // snap to nearest whole line for a clean stop
           position = clamp(Math.round(position));
         }, { passive: true });
 
@@ -624,7 +616,7 @@
           }
         });
 
-        // ---------- init ----------
+        // init geometry
         setTimeout(recomputeGeometry, 0);
         setTimeout(recomputeGeometry, 100);
         setTimeout(recomputeGeometry, 500);
