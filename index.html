@@ -65,14 +65,8 @@
       border-color: #777;
     }
 
-    /* hide the notepad until unlocked */
-    #app {
-      display: none;
-    }
-
-    #app.unlocked {
-      display: block;
-    }
+    #app { display: none; }
+    #app.unlocked { display: block; }
 
     /* ---------- notepad ---------- */
     .notepad {
@@ -293,8 +287,7 @@
       'use strict';
 
       // ============================================================
-      //  PASSWORD GATE — 6 separate boxes, auto-submit when full
-      //  Password "061306" is never stored in plaintext.
+      //  PASSWORD GATE
       // ============================================================
       const gate = document.getElementById('gate');
       const app = document.getElementById('app');
@@ -314,19 +307,16 @@
       function getPin() {
         return inputs.map(i => i.value.trim()).join('');
       }
-
       function clearPin() {
         inputs.forEach(i => i.value = '');
         inputs[0].focus();
       }
-
       function focusNext(index) {
         if (index < inputs.length - 1) {
           inputs[index + 1].focus();
           inputs[index + 1].select();
         }
       }
-
       function focusPrev(index) {
         if (index > 0) {
           inputs[index - 1].focus();
@@ -350,7 +340,6 @@
         } else {
           attempts++;
           if (attempts >= MAX_ATTEMPTS) {
-            // redirect on third wrong attempt
             window.location.href = REDIRECT_URL;
             return;
           }
@@ -358,65 +347,43 @@
         }
       }
 
-      // wire up each box
       inputs.forEach((input, idx) => {
-        // only allow digits
         input.addEventListener('input', (e) => {
           const val = e.target.value.replace(/\D/g, '');
           e.target.value = val.slice(0, 1);
           if (e.target.value) {
             focusNext(idx);
-            // if this was the last box, check the pin
-            if (idx === inputs.length - 1) {
-              checkPin();
-            }
+            if (idx === inputs.length - 1) checkPin();
           }
         });
-
-        // handle backspace to move backwards
         input.addEventListener('keydown', (e) => {
           if (e.key === 'Backspace' && !e.target.value) {
-            focusPrev(idx);
-            e.preventDefault();
+            focusPrev(idx); e.preventDefault();
           } else if (e.key === 'ArrowLeft') {
-            focusPrev(idx);
-            e.preventDefault();
+            focusPrev(idx); e.preventDefault();
           } else if (e.key === 'ArrowRight') {
-            focusNext(idx);
-            e.preventDefault();
+            focusNext(idx); e.preventDefault();
           } else if (e.key === 'Enter') {
-            checkPin();
-            e.preventDefault();
+            checkPin(); e.preventDefault();
           }
         });
-
-        // handle paste
         input.addEventListener('paste', (e) => {
           e.preventDefault();
           const pasted = (e.clipboardData || window.clipboardData).getData('text').replace(/\D/g, '');
           if (!pasted) return;
           const chars = pasted.split('');
-          inputs.forEach((inp, i) => {
-            inp.value = chars[i] || '';
-          });
-          if (chars.length >= 6) {
-            checkPin();
-          } else {
+          inputs.forEach((inp, i) => { inp.value = chars[i] || ''; });
+          if (chars.length >= 6) checkPin();
+          else {
             const nextEmpty = inputs.findIndex(inp => !inp.value);
             if (nextEmpty >= 0) inputs[nextEmpty].focus();
           }
         });
-
-        // select existing content on focus so typing replaces it
-        input.addEventListener('focus', (e) => {
-          e.target.select();
-        });
+        input.addEventListener('focus', (e) => e.target.select());
       });
 
       inputs[0].focus();
 
-      // Prevent tampering: if someone tries to force #app visible via DevTools
-      // without the correct password, revert it.
       setInterval(() => {
         if (!unlocked) {
           if (app.classList.contains('unlocked') || app.style.display === 'block' || gate.style.display === 'none') {
@@ -429,7 +396,7 @@
       }, 500);
 
       // ============================================================
-      //  LETTER + SCROLL + VIDEO  (runs only after unlock)
+      //  LETTER + SCROLL + VIDEO
       // ============================================================
       function initLetter() {
         const audio = document.getElementById('bgAudio');
@@ -476,22 +443,6 @@
           window.addEventListener('touchstart', kickVideo, { passive: true, once: true });
         }
 
-        let targetVideoTime = 0;
-
-        function videoLoop() {
-          if (videoReady && videoDuration > 0) {
-            const diff = targetVideoTime - video.currentTime;
-            if (Math.abs(diff) > 0.01) {
-              const step = Math.min(Math.abs(diff), 0.08) * Math.sign(diff);
-              try {
-                video.currentTime = Math.max(0, Math.min(videoDuration, video.currentTime + step));
-              } catch (e) {}
-            }
-          }
-          requestAnimationFrame(videoLoop);
-        }
-        requestAnimationFrame(videoLoop);
-
         // ---------- audio ----------
         audio.volume = 0.45;
         let audioStarted = false;
@@ -509,7 +460,7 @@
         });
         audio.addEventListener('ended', () => { audio.currentTime = 0; audio.play().catch(()=>{}); });
 
-        // ---------- letter geometry & scroll ----------
+        // ---------- geometry ----------
         function getLineHeight() {
           const t = lines[0];
           if (!t) return 0;
@@ -523,53 +474,78 @@
         let LINE_HEIGHT = 0;
         let maxIndex = 0;
 
-        // `position` is the real target (clamped float).
-        // `displayed` is what's rendered, eased toward position.
-        let position = 0;
-        let displayed = 0;
+        // `progress` is a clamped float in [0, 1] — the ONE value that
+        // drives both the text transform and the video time.
+        // progress = 0   -> first line at top, video at frame 0
+        // progress = 1   -> last valid scroll step, video at final frame
+        let progress = 0;
+        let displayedProgress = 0;
 
-        function clamp(v) {
-          return Math.min(Math.max(v, 0), maxIndex);
+        function clampProgress(p) {
+          return Math.min(Math.max(p, 0), 1);
         }
 
         function recomputeGeometry() {
           LINE_HEIGHT = getLineHeight();
+          // number of valid top positions: if there are N lines and we show 3,
+          // the last valid top index is N - 3. That's maxIndex steps.
           maxIndex = Math.max(0, lines.length - 3);
-          position = clamp(position);
-          displayed = clamp(displayed);
+          // re-clamp in case the text length changed
+          progress = clampProgress(progress);
+          displayedProgress = clampProgress(displayedProgress);
         }
 
-        // single animation loop — eases displayed toward position,
-        // renders transform + fades + video target every frame
+        // map progress -> pixel offset (top line index = progress * maxIndex)
+        function progressToOffset(p) {
+          return p * maxIndex * LINE_HEIGHT;
+        }
+
+        // single animation loop
         function smoothLoop() {
-          const diff = position - displayed;
-          if (Math.abs(diff) > 0.0005) {
-            displayed += diff * 0.22;
-            if (Math.abs(position - displayed) < 0.01) displayed = position;
+          const diff = progress - displayedProgress;
+          if (Math.abs(diff) > 0.0001) {
+            displayedProgress += diff * 0.22;
+            if (Math.abs(progress - displayedProgress) < 0.002) displayedProgress = progress;
           } else {
-            displayed = position;
+            displayedProgress = progress;
           }
 
-          track.style.transform = `translateY(-${displayed * LINE_HEIGHT}px)`;
+          const offset = progressToOffset(displayedProgress);
+          track.style.transform = `translateY(-${offset}px)`;
 
-          const topLine = Math.floor(position + 0.0001);
+          // fade lines above the current top line
+          const topLineFloat = displayedProgress * maxIndex;
+          const topLine = Math.floor(topLineFloat + 0.0001);
           for (let i = 0; i < lines.length; i++) {
             if (i < topLine) lines[i].classList.add('faded');
             else lines[i].classList.remove('faded');
           }
 
+          // video: map progress 0..1 -> 0..duration.
+          // When progress hits exactly 1, targetVideoTime = duration,
+          // so the video rests on its final frame instead of looping to 0.
           if (videoReady && videoDuration > 0) {
-            const ratio = maxIndex > 0 ? position / maxIndex : 0;
-            targetVideoTime = ratio * videoDuration;
+            let t = displayedProgress * videoDuration;
+            if (t > videoDuration - 0.05) t = videoDuration - 0.04; // stay on last frame
+            try {
+              if (Math.abs(video.currentTime - t) > 0.02) {
+                video.currentTime = Math.max(0, Math.min(videoDuration - 0.04, t));
+              }
+            } catch (e) {}
           }
 
           requestAnimationFrame(smoothLoop);
         }
         requestAnimationFrame(smoothLoop);
 
-        // input: every path updates `position` directly, clamped
-        function advance(steps) {
-          position = clamp(position + steps);
+        // ---------- input: all update `progress` (0..1) ----------
+        // one line = 1 / maxIndex of progress
+        function lineStep() {
+          return maxIndex > 0 ? 1 / maxIndex : 1;
+        }
+
+        function advanceLines(n) {
+          progress = clampProgress(progress + n * lineStep());
         }
 
         // desktop wheel
@@ -579,14 +555,14 @@
           wheelAcc += e.deltaY;
           if (wheelAcc > 28) {
             wheelAcc = 0;
-            advance(1);
+            advanceLines(1);
           } else if (wheelAcc < -28) {
             wheelAcc = 0;
-            advance(-1);
+            advanceLines(-1);
           }
         }, { passive: false });
 
-        // mobile touch: finger travel maps to fractional lines, clamped
+        // mobile touch: finger travel maps continuously to lines
         let lastTouchY = 0;
         window.addEventListener('touchstart', (e) => {
           lastTouchY = e.touches[0].clientY;
@@ -598,25 +574,27 @@
           const y = e.touches[0].clientY;
           const delta = lastTouchY - y;
           lastTouchY = y;
-          advance(delta / 50);  // ~50px per line
+          // ~50px per line
+          const linesMoved = delta / 50;
+          progress = clampProgress(progress + linesMoved * lineStep());
         }, { passive: false });
 
         window.addEventListener('touchend', () => {
-          position = clamp(Math.round(position));
+          // snap to nearest whole line
+          const stepped = Math.round(progress * maxIndex) / maxIndex;
+          progress = clampProgress(stepped);
         }, { passive: true });
 
         // keyboard
         window.addEventListener('keydown', (e) => {
           if (e.key === 'ArrowDown' || e.key === 'PageDown') {
-            e.preventDefault();
-            advance(1);
+            e.preventDefault(); advanceLines(1);
           } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
-            e.preventDefault();
-            advance(-1);
+            e.preventDefault(); advanceLines(-1);
           }
         });
 
-        // init geometry
+        // init
         setTimeout(recomputeGeometry, 0);
         setTimeout(recomputeGeometry, 100);
         setTimeout(recomputeGeometry, 500);
