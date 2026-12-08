@@ -114,9 +114,7 @@
     }
     .video-box.error .video-error { display: flex; }
 
-    /* letter viewport — text is NEVER faded by JS. A feathered overlay
-       sits on top and visually covers lines above the current view,
-       simulating the fade without ever making the text actually invisible. */
+    /* letter viewport */
     .letter-viewport {
       position: relative;
       height: calc(1.9 * 1.05rem * 3 + 2.4rem);
@@ -134,28 +132,27 @@
       position: relative;
     }
 
-    /* top feather — solid black at the very top fading to transparent.
-       Its height is set by JS to cover exactly the lines that scrolled
-       above the viewport, so it looks like they faded out, but the text
-       elements themselves keep opacity 1 and can never "disappear". */
+    /* top feather — height is set by JS but CLAMPED so it can never
+       cover more than the viewport itself. This is the fix for the
+       "text disappears completely" bug on mobile. */
     .letter-feather-top {
       position: absolute;
       left: 0;
       right: 0;
       top: 0;
-      height: 0;                 /* JS sets this */
+      height: 0;
+      max-height: 30%;          /* hard cap — never eats the whole view */
       pointer-events: none;
       z-index: 2;
       background: linear-gradient(
         to bottom,
         #000000 0%,
-        #000000 45%,
-        rgba(0,0,0,0.85) 65%,
+        #000000 40%,
+        rgba(0,0,0,0.7) 70%,
         rgba(0,0,0,0) 100%
       );
     }
 
-    /* bottom feather — constant, just for the soft edge at the bottom */
     .letter-feather-bottom {
       position: absolute;
       left: 0;
@@ -173,7 +170,6 @@
       will-change: transform;
     }
 
-    /* lines are ALWAYS fully visible — no .faded class, no opacity toggling */
     .line {
       line-height: 1.9;
       font-size: 1.05rem;
@@ -228,7 +224,6 @@
         <video
           id="scrollVideo"
           muted
-          autoplay
           playsinline
           webkit-playsinline
           x5-playsinline
@@ -404,6 +399,7 @@
         const video = document.getElementById('scrollVideo');
         const videoBox = document.getElementById('videoBox');
         const featherTop = document.getElementById('featherTop');
+        const viewport = document.getElementById('letterViewport');
 
         const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 
@@ -429,18 +425,41 @@
           videoBox.classList.add('error');
         });
 
-        function kickVideo() {
+        // Only pause the video — we NEVER let it play on its own.
+        // The scroll scrub sets currentTime; without play(), there is no
+        // constant playback and no twitch between frames.
+        function prepareVideo() {
           video.muted = true;
-          const p = video.play();
-          if (p && p.catch) p.catch(() => {});
+          try { video.pause(); } catch (e) {}
           checkVideo();
         }
 
-        kickVideo();
-        setTimeout(kickVideo, 400);
-        setTimeout(kickVideo, 1500);
+        // some mobile browsers need one play() call to decode the first frame
+        function primeVideo() {
+          video.muted = true;
+          const p = video.play();
+          if (p && p.then) {
+            p.then(() => {
+              try { video.pause(); } catch (e) {}
+              try { video.currentTime = 0; } catch (e) {}
+              checkVideo();
+            }).catch(() => {
+              checkVideo();
+            });
+          } else {
+            try { video.pause(); } catch (e) {}
+          }
+        }
+
+        prepareVideo();
+        setTimeout(primeVideo, 300);
+        setTimeout(prepareVideo, 1200);
         if (isTouch) {
-          window.addEventListener('touchstart', kickVideo, { passive: true, once: true });
+          window.addEventListener('touchstart', () => {
+            prepareVideo();
+            // once we have dimensions, no need to prime again
+            if (!videoReady) primeVideo();
+          }, { passive: true, once: true });
         }
 
         // ---------- audio ----------
@@ -488,53 +507,26 @@
           displayedProgress = clampProgress(displayedProgress);
         }
 
-        // ---------- video frame snapping ----------
-        // We compute a "frame" index and snap to it. When the fractional
-        // position is between two frames, we always floor (previous frame),
-        // which is what stops the twitching.
-        let fps = 30; // fallback; overwritten if we can estimate from the file
+        // ---------- video scrub ----------
+        // We map progress 0..1 -> time 0..(duration - one frame).
+        // We floor to the previous frame so it never jitters between two.
+        let fps = 30;
+        let lastFrameIndex = -1;
 
-        // Try to estimate fps from requestVideoFrameCallback if available
-        if (video.requestVideoFrameCallback) {
-          let lastMediaTime = null;
-          let lastFrameTime = null;
-          const probe = (now, meta) => {
-            if (lastMediaTime !== null) {
-              const dt = meta.mediaTime - lastMediaTime;
-              if (dt > 0.001) {
-                const est = Math.round(1 / dt);
-                if (est >= 10 && est <= 120) fps = est;
-              }
-            }
-            lastMediaTime = meta.mediaTime;
-            lastFrameTime = now;
-            if (videoReady) return; // we have enough
-            video.requestVideoFrameCallback(probe);
-          };
-          try { video.requestVideoFrameCallback(probe); } catch (e) {}
-        }
-
-        // Apply a frame-snapped time to the video.
-        // Always chooses the PREVIOUS frame when between two.
-        let lastAppliedFrame = -1;
-
-        function applyVideoFrame(progress01) {
+        function applyVideoFrame(p) {
           if (!videoReady || videoDuration <= 0) return;
 
-          // map 0..1 -> 0..(duration - one frame)
           const maxTime = Math.max(0, videoDuration - (1 / fps));
-          let target = progress01 * maxTime;
+          let target = p * maxTime;
 
-          // snap to a whole frame, flooring to the previous one
-          let frameIndex = Math.floor(target * fps);
+          let frameIndex = Math.floor(target * fps + 0.0001);
           if (frameIndex < 0) frameIndex = 0;
           const maxFrame = Math.floor(maxTime * fps);
           if (frameIndex > maxFrame) frameIndex = maxFrame;
 
-          // if we're already on this frame, do nothing — this is the key
-          // to keeping the video completely static between micro-movements
-          if (frameIndex === lastAppliedFrame) return;
-          lastAppliedFrame = frameIndex;
+          // If the target frame hasn't changed, do nothing — keeps video static
+          if (frameIndex === lastFrameIndex) return;
+          lastFrameIndex = frameIndex;
 
           const snappedTime = frameIndex / fps;
           try {
@@ -556,16 +548,15 @@
           const offset = displayedProgress * maxIndex * LINE_HEIGHT;
           track.style.transform = `translateY(-${offset}px)`;
 
-          // FEATHER TOP — grows to cover the lines that scrolled above
-          // the viewport. This replaces the old .faded class toggling.
-          // The height equals the pixel offset of the current top line,
-          // plus a little extra so the fade looks soft.
-          const topOffsetPx = displayedProgress * maxIndex * LINE_HEIGHT;
-          // the viewport-inner has 1.2rem padding-top; the actual visible
-          // text begins after that. We cover from 0 up to the offset.
-          featherTop.style.height = Math.max(0, topOffsetPx) + 'px';
+          // FEATHER TOP: cover only the lines that have scrolled above.
+          // The height = offset, but HARD-CAPPED to 30% of the viewport
+          // so on mobile a fast swipe can NEVER eat the whole text.
+          const vh = viewport.clientHeight;
+          const cap = vh * 0.30;
+          const rawFeather = offset;
+          featherTop.style.height = Math.min(rawFeather, cap) + 'px';
 
-          // video — snap to frame, always previous between frames
+          // video frame
           applyVideoFrame(displayedProgress);
 
           requestAnimationFrame(smoothLoop);
@@ -593,7 +584,6 @@
         let lastTouchY = 0;
         window.addEventListener('touchstart', (e) => {
           lastTouchY = e.touches[0].clientY;
-          kickVideo();
         }, { passive: true });
 
         window.addEventListener('touchmove', (e) => {
