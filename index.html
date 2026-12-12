@@ -208,12 +208,12 @@
 
   <div id="gate">
     <div class="pin-wrap" id="pinWrap">
-      <input type="password" inputmode="numeric" maxlength="1" autocomplete="off">
-      <input type="password" inputmode="numeric" maxlength="1" autocomplete="off">
-      <input type="password" inputmode="numeric" maxlength="1" autocomplete="off">
-      <input type="password" inputmode="numeric" maxlength="1" autocomplete="off">
-      <input type="password" inputmode="numeric" maxlength="1" autocomplete="off">
-      <input type="password" inputmode="numeric" maxlength="1" autocomplete="off">
+      <input type="password" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" maxlength="1" autocomplete="one-time-code">
+      <input type="password" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" maxlength="1" autocomplete="one-time-code">
+      <input type="password" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" maxlength="1" autocomplete="one-time-code">
+      <input type="password" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" maxlength="1" autocomplete="one-time-code">
+      <input type="password" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" maxlength="1" autocomplete="one-time-code">
+      <input type="password" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" maxlength="1" autocomplete="one-time-code">
     </div>
   </div>
 
@@ -308,6 +308,7 @@
       const inputs = Array.from(document.querySelectorAll('#pinWrap input'));
 
       let unlocked = false;
+      let checking = false;
       let attempts = 0;
       const MAX_ATTEMPTS = 3;
       const REDIRECT_URL = 'https://youtu.be/Z3MrNNJL2QY?t=26';
@@ -318,35 +319,386 @@
         return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
       }
 
-      function getPin() { return inputs.map(i => i.value.trim()).join(''); }
-      function clearPin() { inputs.forEach(i => i.value = ''); inputs[0].focus(); }
+      function getPin() { return inputs.map(i => i.value.replace(/\D/g, '')).join(''); }
+      function clearPin() {
+        inputs.forEach(i => i.value = '');
+        requestAnimationFrame(() => inputs[0].focus());
+      }
       function focusNext(index) {
         if (index < inputs.length - 1) {
           inputs[index + 1].focus();
-          inputs[index + 1].select();
         }
       }
       function focusPrev(index) {
         if (index > 0) {
           inputs[index - 1].focus();
-          inputs[index - 1].select();
         }
       }
 
       async function checkPin() {
-        if (unlocked) return;
+        if (unlocked || checking) return;
         const pin = getPin();
         if (pin.length !== 6) return;
 
-        const typedHash = await sha256(pin);
-        const knownHash = await sha256('061306');
+        checking = true;
+        try {
+          const typedHash = await sha256(pin);
+          const knownHash = await sha256('061306');
 
-        if (typedHash === knownHash) {
-          unlocked = true;
-          gate.style.display = 'none';
-          app.classList.add('unlocked');
-          initLetter();
+          if (typedHash === knownHash) {
+            unlocked = true;
+            inputs.forEach(inp => inp.blur());
+            gate.style.display = 'none';
+            app.classList.add('unlocked');
+            initLetter();
+          } else {
+            attempts++;
+            if (attempts >= MAX_ATTEMPTS) {
+              window.location.href = REDIRECT_URL;
+              return;
+            }
+            clearPin();
+          }
+        } finally {
+          checking = false;
+        }
+      }
+
+      function distributeDigits(startIdx, rawText) {
+        const digits = rawText.replace(/\D/g, '');
+        if (!digits) return;
+
+        let cursor = startIdx;
+        for (let i = 0; i < digits.length && cursor < inputs.length; i++, cursor++) {
+          inputs[cursor].value = digits[i];
+        }
+
+        if (getPin().length === 6) {
+          checkPin();
+        } else if (cursor < inputs.length) {
+          inputs[cursor].focus();
         } else {
-          attempts++;
-          if (attempts >= MAX_ATTEMPTS) {
-            window.
+          inputs[inputs.length - 1].focus();
+        }
+      }
+
+      inputs.forEach((input, idx) => {
+        input.addEventListener('beforeinput', (e) => {
+          if (e.data && /\D/.test(e.data)) {
+            e.preventDefault();
+          }
+        });
+
+        input.addEventListener('input', (e) => {
+          const clean = e.target.value.replace(/\D/g, '');
+          if (!clean) {
+            e.target.value = '';
+            return;
+          }
+
+          if (clean.length > 1 || e.inputType === 'insertFromPaste') {
+            distributeDigits(idx, clean);
+            return;
+          }
+
+          e.target.value = clean.slice(0, 1);
+          if (getPin().length === 6) {
+            checkPin();
+          } else {
+            focusNext(idx);
+          }
+        });
+
+        input.addEventListener('keyup', () => {
+          if (getPin().length === 6) {
+            checkPin();
+          }
+        });
+
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Backspace') {
+            if (!e.target.value) {
+              focusPrev(idx);
+              if (idx > 0) inputs[idx - 1].value = '';
+            } else {
+              e.target.value = '';
+            }
+            e.preventDefault();
+          } else if (e.key === 'ArrowLeft') {
+            focusPrev(idx);
+            e.preventDefault();
+          } else if (e.key === 'ArrowRight') {
+            focusNext(idx);
+            e.preventDefault();
+          } else if (e.key === 'Enter') {
+            checkPin();
+            e.preventDefault();
+          }
+        });
+
+        input.addEventListener('paste', (e) => {
+          e.preventDefault();
+          const pasted = (e.clipboardData || window.clipboardData).getData('text') || '';
+          distributeDigits(idx, pasted);
+        });
+
+        input.addEventListener('focus', (e) => {
+          const val = e.target.value;
+          e.target.value = '';
+          e.target.value = val;
+        });
+      });
+
+      setTimeout(() => inputs[0].focus(), 100);
+
+      setInterval(() => {
+        if (!unlocked) {
+          if (app.classList.contains('unlocked') || app.style.display === 'block' || gate.style.display === 'none') {
+            app.classList.remove('unlocked');
+            app.style.display = '';
+            gate.style.display = 'flex';
+            unlocked = false;
+          }
+        }
+      }, 500);
+
+      // ============================================================
+      //  LETTER + SCROLL + VIDEO
+      // ============================================================
+      function initLetter() {
+        const audio = document.getElementById('bgAudio');
+        const track = document.getElementById('letterTrack');
+        const lines = Array.from(track.querySelectorAll('.line'));
+        const video = document.getElementById('scrollVideo');
+        const videoBox = document.getElementById('videoBox');
+        const featherTop = document.getElementById('featherTop');
+        const viewport = document.getElementById('letterViewport');
+        const viewportInner = document.getElementById('letterViewportInner');
+
+        const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+        const isMobileLayout = () => isTouch || window.matchMedia('(max-width: 480px)').matches;
+
+        // ---------- video ----------
+        let videoReady = false;
+        let videoDuration = 0;
+
+        function checkVideo() {
+          if (video.videoWidth > 0 && video.videoHeight > 0) {
+            videoReady = true;
+            if (isFinite(video.duration) && video.duration > 0) {
+              videoDuration = video.duration;
+            }
+          }
+        }
+
+        video.addEventListener('loadedmetadata', checkVideo);
+        video.addEventListener('loadeddata', checkVideo);
+        video.addEventListener('canplay', checkVideo);
+        video.addEventListener('playing', checkVideo);
+        video.addEventListener('error', () => {
+          console.warn('VIDEO ERROR:', video.error);
+          videoBox.classList.add('error');
+        });
+
+        function prepareVideo() {
+          video.muted = true;
+          try { video.pause(); } catch (e) {}
+          checkVideo();
+        }
+
+        function primeVideo() {
+          video.muted = true;
+          const p = video.play();
+          if (p && p.then) {
+            p.then(() => {
+              try { video.pause(); } catch (e) {}
+              try { video.currentTime = 0; } catch (e) {}
+              checkVideo();
+            }).catch(() => {
+              checkVideo();
+            });
+          } else {
+            try { video.pause(); } catch (e) {}
+          }
+        }
+
+        prepareVideo();
+        setTimeout(primeVideo, 300);
+        setTimeout(prepareVideo, 1200);
+        if (isTouch) {
+          window.addEventListener('touchstart', () => {
+            prepareVideo();
+            if (!videoReady) primeVideo();
+          }, { passive: true, once: true });
+        }
+
+        // ---------- audio ----------
+        audio.volume = 0.45;
+        let audioStarted = false;
+        function startAudio() {
+          if (audioStarted) return;
+          audioStarted = true;
+          audio.play().catch(e => console.log('audio blocked', e));
+        }
+        window.addEventListener('wheel', startAudio, { passive: true });
+        window.addEventListener('touchmove', startAudio, { passive: true });
+        window.addEventListener('touchend', startAudio, { passive: true });
+        window.addEventListener('pointerdown', startAudio, { passive: true });
+        window.addEventListener('keydown', (e) => {
+          if (['ArrowDown','ArrowUp','PageDown','PageUp'].includes(e.key)) startAudio();
+        });
+        audio.addEventListener('ended', () => { audio.currentTime = 0; audio.play().catch(()=>{}); });
+
+        // ---------- geometry ----------
+        function getLineHeight() {
+          const t = lines[0];
+          if (!t) return 0;
+          const s = window.getComputedStyle(t);
+          const fs = parseFloat(s.fontSize);
+          const lh = parseFloat(s.lineHeight) / fs;
+          const pad = parseFloat(s.paddingTop) + parseFloat(s.paddingBottom);
+          return fs * lh + pad;
+        }
+
+        let LINE_HEIGHT = 0;
+        let maxIndex = 0;
+        let mobileMaxOffset = 0;
+
+        let progress = 0;
+        let displayedProgress = 0;
+
+        function clampProgress(p) {
+          return Math.min(Math.max(p, 0), 1);
+        }
+
+        function recomputeGeometry() {
+          LINE_HEIGHT = getLineHeight();
+          maxIndex = Math.max(0, lines.length - 3);
+
+          const innerStyle = window.getComputedStyle(viewportInner);
+          const innerPadY = parseFloat(innerStyle.paddingTop) + parseFloat(innerStyle.paddingBottom);
+          const visibleInnerHeight = Math.max(0, viewportInner.clientHeight - innerPadY);
+          const totalTrackHeight = track.scrollHeight;
+          mobileMaxOffset = Math.max(maxIndex * LINE_HEIGHT, totalTrackHeight - visibleInnerHeight);
+
+          progress = clampProgress(progress);
+          displayedProgress = clampProgress(displayedProgress);
+        }
+
+        // ---------- video scrub ----------
+        let fps = 30;
+        let lastFrameIndex = -1;
+
+        function applyVideoFrame(p) {
+          if (!videoReady || videoDuration <= 0) return;
+
+          const maxTime = Math.max(0, videoDuration - (1 / fps));
+          let target = p * maxTime;
+
+          let frameIndex = Math.floor(target * fps + 0.0001);
+          if (frameIndex < 0) frameIndex = 0;
+          const maxFrame = Math.floor(maxTime * fps);
+          if (frameIndex > maxFrame) frameIndex = maxFrame;
+
+          if (frameIndex === lastFrameIndex) return;
+          lastFrameIndex = frameIndex;
+
+          const snappedTime = frameIndex / fps;
+          try {
+            video.currentTime = Math.min(snappedTime, videoDuration - 0.001);
+          } catch (e) {}
+        }
+
+        // ---------- main loop ----------
+        function smoothLoop() {
+          const diff = progress - displayedProgress;
+          if (Math.abs(diff) > 0.0001) {
+            displayedProgress += diff * 0.22;
+            if (Math.abs(progress - displayedProgress) < 0.002) displayedProgress = progress;
+          } else {
+            displayedProgress = progress;
+          }
+
+          // transform: preserve exact web calculation on desktop; use full track travel on mobile
+          const totalTravel = isMobileLayout() ? mobileMaxOffset : (maxIndex * LINE_HEIGHT);
+          const offset = displayedProgress * totalTravel;
+          track.style.transform = `translateY(-${offset}px)`;
+
+          // FEATHER TOP: cover only the lines that have scrolled above.
+          // The height = offset, but HARD-CAPPED to 30% of the viewport
+          // so on mobile a fast swipe can NEVER eat the whole text.
+          const vh = viewport.clientHeight;
+          const cap = vh * 0.30;
+          const rawFeather = offset;
+          featherTop.style.height = Math.min(rawFeather, cap) + 'px';
+
+          // video frame
+          applyVideoFrame(displayedProgress);
+
+          requestAnimationFrame(smoothLoop);
+        }
+        requestAnimationFrame(smoothLoop);
+
+        // ---------- input ----------
+        function lineStep() {
+          return maxIndex > 0 ? 1 / maxIndex : 1;
+        }
+        function advanceLines(n) {
+          progress = clampProgress(progress + n * lineStep());
+        }
+
+        // desktop wheel
+        let wheelAcc = 0;
+        window.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          wheelAcc += e.deltaY;
+          if (wheelAcc > 28) { wheelAcc = 0; advanceLines(1); }
+          else if (wheelAcc < -28) { wheelAcc = 0; advanceLines(-1); }
+        }, { passive: false });
+
+        // mobile touch
+        let lastTouchY = 0;
+        window.addEventListener('touchstart', (e) => {
+          lastTouchY = e.touches[0].clientY;
+        }, { passive: true });
+
+        window.addEventListener('touchmove', (e) => {
+          e.preventDefault();
+          const y = e.touches[0].clientY;
+          const delta = lastTouchY - y;
+          lastTouchY = y;
+          const linesMoved = delta / 50;
+          progress = clampProgress(progress + linesMoved * lineStep());
+        }, { passive: false });
+
+        window.addEventListener('touchend', () => {
+          if (progress >= 0.995) {
+            progress = 1;
+            return;
+          }
+          const stepped = Math.round(progress * maxIndex) / Math.max(1, maxIndex);
+          progress = clampProgress(stepped);
+        }, { passive: true });
+
+        // keyboard
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); advanceLines(1); }
+          else if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); advanceLines(-1); }
+        });
+
+        // init
+        setTimeout(recomputeGeometry, 0);
+        setTimeout(recomputeGeometry, 100);
+        setTimeout(recomputeGeometry, 500);
+
+        window.addEventListener('resize', recomputeGeometry);
+        window.addEventListener('orientationchange', () => setTimeout(recomputeGeometry, 300));
+
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(recomputeGeometry);
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
